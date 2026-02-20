@@ -1,0 +1,13 @@
+Package: com.starmoor.callsearch.roothide
+Name: CallSearch (roothide)
+Version: 1.0.0
+Architecture: iphoneos-arm64e
+Depends: mobilesubstrate
+Conflicts: com.nx.callsearch
+Replaces: com.nx.callsearch
+Description: Full-history call log search, permanent retention, dialpad T9 search & delete-by-number for iOS Phone app
+Maintainer: starmoor
+Author: starmoor
+Section: Tweaks
+Depiction: https://repo.rusti.cc/
+SileoDepiction: https://repo.rusti.cc/ios/depiction/com.starmoor.callsearch/depiction.json
