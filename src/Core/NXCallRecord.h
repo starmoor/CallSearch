@@ -27,6 +27,10 @@ typedef NS_ENUM(NSInteger, NXCallSearchScope) {
 @property (nonatomic, copy, nullable) NSString *nickname;
 @property (nonatomic, copy, nullable) NSString *location;
 @property (nonatomic, copy, nullable) NSString *serviceProvider;
+@property (nonatomic, copy, nullable) NSString *simUUID;
+@property (nonatomic, copy, nullable) NSString *simLabel;
+@property (nonatomic, copy, nullable) NSString *simShortLabel;
+@property (nonatomic, copy, nullable) NSString *simPhoneNumber;
 @property (nonatomic, strong, nullable) NSDate *date;
 @property (nonatomic, assign) NSTimeInterval duration;
 @property (nonatomic, assign) NXCallDirection direction;
@@ -40,6 +44,7 @@ typedef NS_ENUM(NSInteger, NXCallSearchScope) {
 
 + (NSString *)normalizeDigits:(nullable NSString *)raw;
 + (NSString *)stripChinaPrefix:(NSString *)digits;
++ (NSString *)formatPhoneNumber:(nullable NSString *)raw;
 + (void)computePinyinForString:(nullable NSString *)text
                           full:(NSString * _Nullable * _Nonnull)outFull
                       initials:(NSString * _Nullable * _Nonnull)outInitials;

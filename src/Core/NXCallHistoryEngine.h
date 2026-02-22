@@ -5,11 +5,21 @@ NS_ASSUME_NONNULL_BEGIN
 
 extern NSNotificationName const NXCallHistoryDidChangeNotification;
 
+@interface NXSIMIdentity : NSObject
+@property (nonatomic, copy) NSString *uuid;
+@property (nonatomic, copy) NSString *label;
+@property (nonatomic, copy) NSString *shortLabel;
+@property (nonatomic, copy, nullable) NSString *phoneNumber;
+@property (nonatomic, assign) BOOL isActive;
+@end
+
 @interface NXCallHistoryEngine : NSObject
 
 @property (nonatomic, assign, readonly) NSUInteger totalCount;
 @property (nonatomic, assign, readonly) NSUInteger systemCount;
 @property (nonatomic, assign, readonly) BOOL archiveEnabled;
+@property (nonatomic, assign, readonly) BOOL hasMultipleSIMs;
+@property (nonatomic, copy, readonly) NSArray<NXSIMIdentity *> *availableSIMs;
 @property (nonatomic, copy, readonly) NSString *dataSourceDescription;
 @property (nonatomic, copy, readonly, nullable) NSString *lastErrorMessage;
 @property (nonatomic, assign, readonly) BOOL isLoading;
@@ -23,17 +33,40 @@ extern NSNotificationName const NXCallHistoryDidChangeNotification;
                   scope:(NXCallSearchScope)scope
              completion:(void (^)(NSArray<NXCallRecord *> *results, NSUInteger totalCount, NSString *statusText))completion;
 
+- (void)searchWithQuery:(nullable NSString *)query
+                  scope:(NXCallSearchScope)scope
+              startDate:(nullable NSDate *)startDate
+                endDate:(nullable NSDate *)endDate
+             completion:(void (^)(NSArray<NXCallRecord *> *results, NSUInteger totalCount, NSString *statusText))completion;
+
+- (void)searchWithQuery:(nullable NSString *)query
+                  scope:(NXCallSearchScope)scope
+              startDate:(nullable NSDate *)startDate
+                endDate:(nullable NSDate *)endDate
+                simUUID:(nullable NSString *)simUUID
+             completion:(void (^)(NSArray<NXCallRecord *> *results, NSUInteger totalCount, NSString *statusText))completion;
+
 - (void)fetchHistoryForRecord:(NXCallRecord *)seedRecord
                         scope:(NXCallSearchScope)scope
                    completion:(void (^)(NSArray<NXCallRecord *> *records, NXCallPeerStats *stats))completion;
 
 - (void)fetchAllRecordsWithCompletion:(void (^)(NSArray<NXCallRecord *> *records))completion;
 
+@end
+
+@interface NXCallHistoryEngine (Deletion)
+
 - (void)countRecordsForAddress:(NSString *)address
                     completion:(void (^)(NSUInteger count))completion;
 
 - (void)deleteAllRecordsForAddress:(NSString *)address
                         completion:(nullable void (^)(NSUInteger deletedCount, NSString * _Nullable errorMessage))completion;
+
+- (void)deleteArchiveRecordsWithUniqueIds:(NSSet<NSString *> *)uniqueIds
+                               completion:(nullable void (^)(NSUInteger deletedCount))completion;
+
+- (void)deleteRecords:(NSArray<NXCallRecord *> *)records
+           completion:(nullable void (^)(NSUInteger deletedCount, NSString * _Nullable errorMessage))completion;
 
 @end
 

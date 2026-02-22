@@ -1,0 +1,653 @@
+#import "NXCallHistoryEngine_Private.h"
+#import <Contacts/Contacts.h>
+#import <dlfcn.h>
+#import <sys/stat.h>
+
+NSString * const kNXCallHistoryDBPath = @"/private/var/mobile/Library/CallHistoryDB/CallHistory.storedata";
+NSString * const kNXCallHistoryWALPath = @"/private/var/mobile/Library/CallHistoryDB/CallHistory.storedata-wal";
+NSString * const kNXArchivePrimaryPath = @"/private/var/mobile/Library/CallHistoryDB/nx_call_archive.sqlite";
+
+NSNotificationName const NXCallHistoryDidChangeNotification = @"NXCallHistoryDidChangeNotification";
+
+@implementation NXSIMIdentity
+@end
+
+@implementation NXContactInfo
+@end
+
+@implementation NXCallHistoryEngine
+
++ (instancetype)sharedEngine {
+    static NXCallHistoryEngine *instance = nil;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        instance = [[NXCallHistoryEngine alloc] init];
+    });
+    return instance;
+}
+
+- (instancetype)init {
+    self = [super init];
+    if (self) {
+        _engineQueue = dispatch_queue_create("com.nx.callsearch.engine", DISPATCH_QUEUE_SERIAL);
+        _records = @[];
+        _availableSIMs = @[];
+        _activeSIMList = @[];
+        _simIdentityMap = @{};
+        _dataSourceDescription = @"未加载";
+        _lastDBMtime = -1;
+        _lastWALMtime = -1;
+        atomic_init(&_searchGeneration, 0);
+    }
+    return self;
+}
+
+#pragma mark - File Modification Helpers
+
++ (double)mtimeForPath:(NSString *)path {
+    struct stat st;
+    if (stat(path.fileSystemRepresentation, &st) == 0) {
+        return (double)st.st_mtimespec.tv_sec + (double)st.st_mtimespec.tv_nsec / 1e9;
+    }
+    return -1;
+}
+
+#pragma mark - Contacts Index
+
+- (void)loadContactsIfAuthorized {
+    CNAuthorizationStatus status = [CNContactStore authorizationStatusForEntityType:CNEntityTypeContacts];
+    if (status != CNAuthorizationStatusAuthorized) {
+        return;
+    }
+
+    CNContactStore *store = [[CNContactStore alloc] init];
+    NSArray<id<CNKeyDescriptor>> *keys = @[
+        [CNContactFormatter descriptorForRequiredKeysForStyle:CNContactFormatterStyleFullName],
+        CNContactIdentifierKey,
+        CNContactGivenNameKey,
+        CNContactFamilyNameKey,
+        CNContactMiddleNameKey,
+        CNContactNicknameKey,
+        CNContactOrganizationNameKey,
+        CNContactPhoneNumbersKey,
+        CNContactEmailAddressesKey
+    ];
+
+    CNContactFetchRequest *request = [[CNContactFetchRequest alloc] initWithKeysToFetch:keys];
+    NSMutableDictionary<NSString *, NXContactInfo *> *exactMap = [NSMutableDictionary dictionary];
+    NSMutableDictionary<NSString *, NXContactInfo *> *suffix11Map = [NSMutableDictionary dictionary];
+    NSMutableDictionary<NSString *, NXContactInfo *> *suffix8Map = [NSMutableDictionary dictionary];
+
+    NSError *error = nil;
+    [store enumerateContactsWithFetchRequest:request error:&error usingBlock:^(CNContact * _Nonnull contact, BOOL * _Nonnull stop) {
+        NSString *fullName = [CNContactFormatter stringFromContact:contact style:CNContactFormatterStyleFullName];
+        if (fullName.length == 0) {
+            fullName = contact.nickname.length > 0 ? contact.nickname : contact.organizationName;
+        }
+        if (fullName.length == 0) {
+            return;
+        }
+
+        NXContactInfo *info = [[NXContactInfo alloc] init];
+        info.displayName = fullName;
+        info.organization = contact.organizationName.length > 0 ? contact.organizationName : nil;
+        info.nickname = contact.nickname.length > 0 ? contact.nickname : nil;
+        info.identifier = contact.identifier;
+
+        for (CNLabeledValue<CNPhoneNumber *> *labeled in contact.phoneNumbers) {
+            NSString *digits = [NXCallRecord normalizeDigits:labeled.value.stringValue];
+            if (digits.length == 0) {
+                continue;
+            }
+            exactMap[digits] = info;
+            NSString *stripped = [NXCallRecord stripChinaPrefix:digits];
+            if (stripped.length > 0) {
+                exactMap[stripped] = info;
+            }
+            if (stripped.length >= 11) {
+                NSString *s11 = [stripped substringFromIndex:stripped.length - 11];
+                if (!suffix11Map[s11]) {
+                    suffix11Map[s11] = info;
+                }
+            }
+            if (stripped.length >= 8) {
+                NSString *s8 = [stripped substringFromIndex:stripped.length - 8];
+                if (!suffix8Map[s8]) {
+                    suffix8Map[s8] = info;
+                }
+            }
+        }
+
+        for (CNLabeledValue<NSString *> *emailVal in contact.emailAddresses) {
+            NSString *email = emailVal.value.lowercaseString;
+            if (email.length > 0) {
+                exactMap[email] = info;
+            }
+        }
+    }];
+
+    if (!error) {
+        _contactExactMap = exactMap;
+        _contactSuffix11Map = suffix11Map;
+        _contactSuffix8Map = suffix8Map;
+    }
+}
+
+- (nullable NXContactInfo *)resolveContactForAddress:(nullable NSString *)address normalizedDigits:(NSString *)digits {
+    if (_contactExactMap.count == 0) {
+        return nil;
+    }
+    if (digits.length > 0) {
+        NXContactInfo *info = _contactExactMap[digits];
+        if (info) return info;
+
+        NSString *stripped = [NXCallRecord stripChinaPrefix:digits];
+        info = _contactExactMap[stripped];
+        if (info) return info;
+
+        if (stripped.length >= 11) {
+            NSString *s11 = [stripped substringFromIndex:stripped.length - 11];
+            info = _contactSuffix11Map[s11];
+            if (info) return info;
+        }
+        if (stripped.length >= 8) {
+            NSString *s8 = [stripped substringFromIndex:stripped.length - 8];
+            info = _contactSuffix8Map[s8];
+            if (info) return info;
+        }
+    }
+    if (address.length > 0) {
+        return _contactExactMap[address.lowercaseString];
+    }
+    return nil;
+}
+
+#pragma mark - Dual-SIM Resolution
+
++ (nullable NSString *)shortLabelFromFullLabel:(nullable NSString *)fullLabel {
+    NSString *trimmed = [fullLabel stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+    if (trimmed.length == 0) return nil;
+    NSRange firstRange = [trimmed rangeOfComposedCharacterSequenceAtIndex:0];
+    return [trimmed substringWithRange:firstRange];
+}
+
++ (nullable NSString *)normalizedUUIDString:(nullable id)raw {
+    if (!raw) return nil;
+    if ([raw isKindOfClass:[NSUUID class]]) {
+        return [[(NSUUID *)raw UUIDString] uppercaseString];
+    }
+    if ([raw isKindOfClass:[NSString class]]) {
+        NSString *s = [(NSString *)raw stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+        return s.length > 0 ? s.uppercaseString : nil;
+    }
+    if ([raw isKindOfClass:[NSData class]]) {
+        NSData *d = (NSData *)raw;
+        if (d.length == 16) {
+            NSUUID *u = [[NSUUID alloc] initWithUUIDBytes:d.bytes];
+            return u.UUIDString.uppercaseString;
+        }
+    }
+    return nil;
+}
+
+- (void)loadSIMIdentities {
+    dlopen("/System/Library/PrivateFrameworks/TelephonyUtilities.framework/TelephonyUtilities", RTLD_LAZY);
+    Class pmCls = NSClassFromString(@"TUCallProviderManager");
+    if (!pmCls) {
+        return;
+    }
+
+    NSMutableDictionary<NSString *, NXSIMIdentity *> *map = [NSMutableDictionary dictionary];
+    NSMutableArray<NXSIMIdentity *> *activeList = [NSMutableArray array];
+
+    @try {
+        id pm = [[pmCls alloc] init];
+        id provider = [NXCallHistoryEngine safeValueForObject:pm key:@"telephonyProvider"];
+        NSArray *identities = [NXCallHistoryEngine safeValueForObject:provider key:@"prioritizedSenderIdentities"];
+        if (![identities isKindOfClass:[NSArray class]] || identities.count == 0) {
+            NSSet *set = [NXCallHistoryEngine safeValueForObject:provider key:@"senderIdentities"];
+            if ([set isKindOfClass:[NSSet class]]) {
+                identities = set.allObjects;
+            }
+        }
+        if ([identities isKindOfClass:[NSArray class]]) {
+            for (id ident in identities) {
+                NSString *accountUUID = [NXCallHistoryEngine normalizedUUIDString:[NXCallHistoryEngine safeValueForObject:ident key:@"accountUUID"]];
+                NSString *identUUID = [NXCallHistoryEngine normalizedUUIDString:[NXCallHistoryEngine safeValueForObject:ident key:@"UUID"]];
+                NSString *primaryUUID = accountUUID ?: identUUID;
+                if (primaryUUID.length == 0) continue;
+
+                NSString *fullName = [NXCallHistoryEngine safeValueForObject:ident key:@"localizedName"];
+                NSString *shortName = [NXCallHistoryEngine safeValueForObject:ident key:@"localizedShortName"];
+                if (![fullName isKindOfClass:[NSString class]] || fullName.length == 0) {
+                    fullName = [shortName isKindOfClass:[NSString class]] ? shortName : nil;
+                }
+                if (![shortName isKindOfClass:[NSString class]] || shortName.length == 0) {
+                    shortName = [NXCallHistoryEngine shortLabelFromFullLabel:fullName];
+                }
+                if (fullName.length == 0 && shortName.length == 0) continue;
+
+                id handleObj = [NXCallHistoryEngine safeValueForObject:ident key:@"handle"];
+                NSString *phoneVal = [NXCallHistoryEngine safeValueForObject:handleObj key:@"value"];
+                if (![phoneVal isKindOfClass:[NSString class]] || phoneVal.length == 0) {
+                    phoneVal = nil;
+                }
+
+                NXSIMIdentity *sim = [[NXSIMIdentity alloc] init];
+                sim.uuid = primaryUUID;
+                sim.label = fullName ?: shortName;
+                sim.shortLabel = shortName ?: fullName;
+                sim.phoneNumber = phoneVal;
+                sim.isActive = YES;
+
+                [activeList addObject:sim];
+                map[primaryUUID] = sim;
+                if (identUUID.length > 0 && !map[identUUID]) {
+                    map[identUUID] = sim;
+                }
+            }
+        }
+    } @catch (__unused NSException *ex) {
+    }
+
+    _simIdentityMap = map;
+    _activeSIMList = activeList;
+}
+
+- (void)applySIMInfoToRecord:(NXCallRecord *)rec {
+    if (!rec || rec.simUUID.length == 0) return;
+    NSString *key = rec.simUUID.uppercaseString;
+    rec.simUUID = key;
+    NXSIMIdentity *active = _simIdentityMap[key];
+    if (active) {
+        rec.simUUID = active.uuid;
+        rec.simLabel = active.label;
+        rec.simShortLabel = active.shortLabel;
+        rec.simPhoneNumber = active.phoneNumber;
+    } else if (rec.simLabel.length > 0 && rec.simShortLabel.length == 0) {
+        rec.simShortLabel = [NXCallHistoryEngine shortLabelFromFullLabel:rec.simLabel];
+    }
+}
+
+- (void)updateAvailableSIMsFromRecords:(NSArray<NXCallRecord *> *)records {
+    NSMutableArray<NXSIMIdentity *> *all = [NSMutableArray array];
+    NSMutableSet<NSString *> *seenUUIDs = [NSMutableSet set];
+
+    for (NXSIMIdentity *sim in _activeSIMList) {
+        if (sim.uuid.length > 0 && ![seenUUIDs containsObject:sim.uuid]) {
+            [seenUUIDs addObject:sim.uuid];
+            [all addObject:sim];
+        }
+    }
+
+    // Collect historical (removed/inactive) SIMs that still have saved labels
+    NSMutableSet<NSString *> *recordDistinctUUIDs = [NSMutableSet set];
+    for (NXCallRecord *rec in records) {
+        if (rec.simUUID.length == 0) continue;
+        [recordDistinctUUIDs addObject:rec.simUUID];
+        if (![seenUUIDs containsObject:rec.simUUID] && rec.simLabel.length > 0) {
+            [seenUUIDs addObject:rec.simUUID];
+            NXSIMIdentity *hist = [[NXSIMIdentity alloc] init];
+            hist.uuid = rec.simUUID;
+            hist.label = rec.simLabel;
+            hist.shortLabel = rec.simShortLabel.length > 0
+                ? rec.simShortLabel
+                : ([NXCallHistoryEngine shortLabelFromFullLabel:rec.simLabel] ?: rec.simLabel);
+            hist.isActive = NO;
+            [all addObject:hist];
+        }
+    }
+
+    self.availableSIMs = all;
+    self.hasMultipleSIMs = (_activeSIMList.count >= 2 || all.count >= 2 || recordDistinctUUIDs.count >= 2);
+}
+
+#pragma mark - Public Reload & Search
+
+- (void)reloadIfNeededWithCompletion:(nullable void (^)(NSUInteger, NSString * _Nullable))completion {
+    [self reloadInternalForce:NO completion:completion];
+}
+
+- (void)forceReloadWithCompletion:(nullable void (^)(NSUInteger, NSString * _Nullable))completion {
+    [self reloadInternalForce:YES completion:completion];
+}
+
+- (void)reloadInternalForce:(BOOL)force completion:(nullable void (^)(NSUInteger, NSString * _Nullable))completion {
+    dispatch_async(_engineQueue, ^{
+        [self loadSynchronouslyIfNeededForce:force];
+        NSUInteger count = self->_records.count;
+        NSString *err = self->_lastErrorMessage;
+        if (completion) {
+            dispatch_async(dispatch_get_main_queue(), ^{
+                completion(count, err);
+            });
+        }
+    });
+}
+
+- (void)loadSynchronouslyIfNeededForce:(BOOL)force {
+    double dbMtime = [NXCallHistoryEngine mtimeForPath:kNXCallHistoryDBPath];
+    double walMtime = [NXCallHistoryEngine mtimeForPath:kNXCallHistoryWALPath];
+
+    if (!force && _records.count > 0 && dbMtime == _lastDBMtime && walMtime == _lastWALMtime) {
+        return;
+    }
+
+    self.isLoading = YES;
+    [self loadContactsIfAuthorized];
+    [self loadSIMIdentities];
+
+    NSString *sqliteErr = nil;
+    NSString *sourceDesc = @"CallHistoryDB";
+    NSArray<NXCallRecord *> *systemRecords = [self loadFromSQLiteWithError:&sqliteErr];
+
+    NSString *chErr = nil;
+    if (systemRecords.count == 0) {
+        NSArray<NXCallRecord *> *fallback = [self loadFromCHManagerWithError:&chErr];
+        if (fallback.count > 0) {
+            systemRecords = fallback;
+            sourceDesc = @"CHManager";
+        }
+    }
+
+    self.systemCount = systemRecords.count;
+    NSArray<NXCallRecord *> *archived = [self syncAndLoadArchiveWithSystemRecords:systemRecords];
+
+    if (archived != nil && (archived.count > 0 || systemRecords != nil)) {
+        _records = archived;
+        _lastDBMtime = dbMtime;
+        _lastWALMtime = walMtime;
+        self.archiveEnabled = YES;
+        self.totalCount = archived.count;
+        self.dataSourceDescription = @"永久归档";
+        self.lastErrorMessage = nil;
+        [self updateAvailableSIMsFromRecords:_records];
+        self.isLoading = NO;
+        return;
+    }
+
+    self.archiveEnabled = NO;
+    if (systemRecords.count > 0) {
+        _records = systemRecords;
+        _lastDBMtime = dbMtime;
+        _lastWALMtime = walMtime;
+        self.totalCount = systemRecords.count;
+        self.dataSourceDescription = sourceDesc;
+        self.lastErrorMessage = nil;
+    } else if (systemRecords != nil) {
+        _records = @[];
+        _lastDBMtime = dbMtime;
+        _lastWALMtime = walMtime;
+        self.totalCount = 0;
+        self.dataSourceDescription = sourceDesc;
+        self.lastErrorMessage = nil;
+    } else {
+        self.lastErrorMessage = sqliteErr ?: chErr;
+    }
+    [self updateAvailableSIMsFromRecords:_records];
+    self.isLoading = NO;
+}
+
++ (BOOL)record:(NXCallRecord *)rec matchesScope:(NXCallSearchScope)scope {
+    switch (scope) {
+        case NXCallSearchScopeAll:
+            return YES;
+        case NXCallSearchScopeMissed:
+            return rec.direction == NXCallDirectionMissed;
+        case NXCallSearchScopeOutgoing:
+            return rec.direction == NXCallDirectionOutgoing;
+        case NXCallSearchScopeIncoming:
+            return rec.direction == NXCallDirectionIncoming;
+    }
+}
+
++ (BOOL)record:(NXCallRecord *)rec matchesTokens:(NSArray<NSString *> *)tokens digitTokens:(NSArray<NSString *> *)digitTokens {
+    for (NSUInteger i = 0; i < tokens.count; i++) {
+        NSString *token = tokens[i];
+        NSString *digits = digitTokens[i];
+        BOOL matched = NO;
+
+        if ([rec.searchableText containsString:token] ||
+            [rec.pinyinFull containsString:token] ||
+            [rec.pinyinInitials containsString:token] ||
+            [rec.dateSearchText containsString:token]) {
+            matched = YES;
+        } else if (digits.length > 0 && rec.normalizedDigits.length > 0) {
+            if ([rec.normalizedDigits containsString:digits]) {
+                matched = YES;
+            } else {
+                NSString *strippedToken = [NXCallRecord stripChinaPrefix:digits];
+                if (strippedToken.length > 0 && [rec.normalizedDigits containsString:strippedToken]) {
+                    matched = YES;
+                }
+            }
+        }
+
+        if (!matched) {
+            return NO;
+        }
+    }
+    return YES;
+}
+
+- (void)searchWithQuery:(nullable NSString *)query
+                  scope:(NXCallSearchScope)scope
+             completion:(void (^)(NSArray<NXCallRecord *> *results, NSUInteger totalCount, NSString *statusText))completion {
+    [self searchWithQuery:query scope:scope startDate:nil endDate:nil simUUID:nil completion:completion];
+}
+
+- (void)searchWithQuery:(nullable NSString *)query
+                  scope:(NXCallSearchScope)scope
+              startDate:(nullable NSDate *)startDate
+                endDate:(nullable NSDate *)endDate
+             completion:(void (^)(NSArray<NXCallRecord *> *results, NSUInteger totalCount, NSString *statusText))completion {
+    [self searchWithQuery:query scope:scope startDate:startDate endDate:endDate simUUID:nil completion:completion];
+}
+
+- (void)searchWithQuery:(nullable NSString *)query
+                  scope:(NXCallSearchScope)scope
+              startDate:(nullable NSDate *)startDate
+                endDate:(nullable NSDate *)endDate
+                simUUID:(nullable NSString *)simUUID
+             completion:(void (^)(NSArray<NXCallRecord *> *results, NSUInteger totalCount, NSString *statusText))completion {
+    uint64_t gen = atomic_fetch_add_explicit(&_searchGeneration, 1, memory_order_relaxed) + 1;
+    NSString *trimmed = [query stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]] ?: @"";
+    NSString *targetSIM = simUUID.length > 0 ? simUUID.uppercaseString : nil;
+    BOOL hasStart = (startDate != nil);
+    BOOL hasEnd = (endDate != nil);
+    NSTimeInterval startTs = hasStart ? startDate.timeIntervalSince1970 : 0;
+    NSTimeInterval endTs = hasEnd ? endDate.timeIntervalSince1970 : 0;
+
+    dispatch_async(_engineQueue, ^{
+        if (atomic_load_explicit(&self->_searchGeneration, memory_order_relaxed) != gen) {
+            return;
+        }
+
+        [self loadSynchronouslyIfNeededForce:NO];
+
+        if (atomic_load_explicit(&self->_searchGeneration, memory_order_relaxed) != gen) {
+            return;
+        }
+
+        NSArray<NXCallRecord *> *allRecords = self->_records;
+        NSUInteger total = allRecords.count;
+        NSMutableArray<NXCallRecord *> *matched = [NSMutableArray array];
+
+        if (trimmed.length == 0) {
+            if (scope == NXCallSearchScopeAll && !hasStart && !hasEnd && !targetSIM) {
+                [matched addObjectsFromArray:allRecords];
+            } else {
+                for (NXCallRecord *rec in allRecords) {
+                    if (![NXCallHistoryEngine record:rec matchesScope:scope]) continue;
+                    if (targetSIM && ![rec.simUUID isEqualToString:targetSIM]) continue;
+                    if (hasStart && (!rec.date || rec.date.timeIntervalSince1970 < startTs)) continue;
+                    if (hasEnd && (!rec.date || rec.date.timeIntervalSince1970 >= endTs)) continue;
+                    [matched addObject:rec];
+                }
+            }
+        } else {
+            NSArray<NSString *> *rawTokens = [trimmed.lowercaseString componentsSeparatedByCharactersInSet:[NSCharacterSet whitespaceCharacterSet]];
+            NSMutableArray<NSString *> *tokens = [NSMutableArray arrayWithCapacity:rawTokens.count];
+            NSMutableArray<NSString *> *digitTokens = [NSMutableArray arrayWithCapacity:rawTokens.count];
+            for (NSString *t in rawTokens) {
+                if (t.length > 0) {
+                    [tokens addObject:t];
+                    [digitTokens addObject:[NXCallRecord normalizeDigits:t]];
+                }
+            }
+
+            for (NXCallRecord *rec in allRecords) {
+                if ((matched.count & 0xFF) == 0 &&
+                    atomic_load_explicit(&self->_searchGeneration, memory_order_relaxed) != gen) {
+                    return;
+                }
+                if (![NXCallHistoryEngine record:rec matchesScope:scope]) {
+                    continue;
+                }
+                if (targetSIM && ![rec.simUUID isEqualToString:targetSIM]) {
+                    continue;
+                }
+                if (hasStart && (!rec.date || rec.date.timeIntervalSince1970 < startTs)) {
+                    continue;
+                }
+                if (hasEnd && (!rec.date || rec.date.timeIntervalSince1970 >= endTs)) {
+                    continue;
+                }
+                if ([NXCallHistoryEngine record:rec matchesTokens:tokens digitTokens:digitTokens]) {
+                    [matched addObject:rec];
+                }
+            }
+        }
+
+        NSString *statusText = nil;
+        if (self.lastErrorMessage.length > 0 && total == 0) {
+            statusText = [NSString stringWithFormat:@"读取失败: %@", self.lastErrorMessage];
+        } else if (self.archiveEnabled && total > self.systemCount) {
+            statusText = [NSString stringWithFormat:@"找到 %lu 条结果 · 共 %lu 条（永久归档，系统 %lu 条）",
+                          (unsigned long)matched.count,
+                          (unsigned long)total,
+                          (unsigned long)self.systemCount];
+        } else if (self.archiveEnabled) {
+            statusText = [NSString stringWithFormat:@"找到 %lu 条结果 · 共 %lu 条（永久归档）",
+                          (unsigned long)matched.count,
+                          (unsigned long)total];
+        } else {
+            statusText = [NSString stringWithFormat:@"找到 %lu 条结果 · 共 %lu 条（%@）",
+                          (unsigned long)matched.count,
+                          (unsigned long)total,
+                          self.dataSourceDescription];
+        }
+
+        dispatch_async(dispatch_get_main_queue(), ^{
+            if (atomic_load_explicit(&self->_searchGeneration, memory_order_relaxed) == gen) {
+                completion(matched, total, statusText);
+            }
+        });
+    });
+}
+
++ (BOOL)record:(NXCallRecord *)rec
+    matchesSeed:(NXCallRecord *)seedRecord
+      seedDigitsKey:(nullable NSString *)seedDigitsKey
+     seedLowerAddress:(nullable NSString *)seedLowerAddress {
+    if (seedRecord.contactIdentifier.length > 0) {
+        return rec.contactIdentifier.length > 0 && [rec.contactIdentifier isEqualToString:seedRecord.contactIdentifier];
+    }
+    if (seedDigitsKey.length > 0) {
+        if (rec.normalizedDigits.length == 0) {
+            return NO;
+        }
+        NSString *recKey = [NXCallRecord stripChinaPrefix:rec.normalizedDigits];
+        if (recKey.length == 0) {
+            recKey = rec.normalizedDigits;
+        }
+        return [recKey isEqualToString:seedDigitsKey];
+    }
+    if (seedLowerAddress.length > 0) {
+        return rec.address.length > 0 && [rec.address.lowercaseString isEqualToString:seedLowerAddress];
+    }
+    if (seedRecord.uniqueId.length > 0 && rec.uniqueId.length > 0) {
+        return [rec.uniqueId isEqualToString:seedRecord.uniqueId];
+    }
+    return rec == seedRecord;
+}
+
+- (void)fetchHistoryForRecord:(NXCallRecord *)seedRecord
+                        scope:(NXCallSearchScope)scope
+                   completion:(void (^)(NSArray<NXCallRecord *> *records, NXCallPeerStats *stats))completion {
+    dispatch_async(_engineQueue, ^{
+        [self loadSynchronouslyIfNeededForce:NO];
+
+        NSString *seedDigitsKey = nil;
+        if (seedRecord.contactIdentifier.length == 0 && seedRecord.normalizedDigits.length > 0) {
+            seedDigitsKey = [NXCallRecord stripChinaPrefix:seedRecord.normalizedDigits];
+            if (seedDigitsKey.length == 0) {
+                seedDigitsKey = seedRecord.normalizedDigits;
+            }
+        }
+        NSString *seedLowerAddress = nil;
+        if (seedRecord.contactIdentifier.length == 0 && seedDigitsKey.length == 0 && seedRecord.address.length > 0) {
+            seedLowerAddress = seedRecord.address.lowercaseString;
+        }
+
+        NXCallPeerStats *stats = [[NXCallPeerStats alloc] init];
+        NSMutableArray<NXCallRecord *> *filtered = [NSMutableArray array];
+
+        for (NXCallRecord *rec in self->_records) {
+            if (![NXCallHistoryEngine record:rec
+                                  matchesSeed:seedRecord
+                                seedDigitsKey:seedDigitsKey
+                             seedLowerAddress:seedLowerAddress]) {
+                continue;
+            }
+
+            stats.totalCount += 1;
+            switch (rec.direction) {
+                case NXCallDirectionIncoming:
+                    stats.incomingCount += 1;
+                    break;
+                case NXCallDirectionOutgoing:
+                    stats.outgoingCount += 1;
+                    break;
+                case NXCallDirectionMissed:
+                    stats.missedCount += 1;
+                    break;
+            }
+            if (rec.duration > 0) {
+                stats.totalDuration += rec.duration;
+            }
+            if (rec.date) {
+                if (!stats.firstCallDate || [rec.date compare:stats.firstCallDate] == NSOrderedAscending) {
+                    stats.firstCallDate = rec.date;
+                }
+                if (!stats.lastCallDate || [rec.date compare:stats.lastCallDate] == NSOrderedDescending) {
+                    stats.lastCallDate = rec.date;
+                }
+            }
+
+            if ([NXCallHistoryEngine record:rec matchesScope:scope]) {
+                [filtered addObject:rec];
+            }
+        }
+
+        if (completion) {
+            dispatch_async(dispatch_get_main_queue(), ^{
+                completion(filtered, stats);
+            });
+        }
+    });
+}
+
+- (void)fetchAllRecordsWithCompletion:(void (^)(NSArray<NXCallRecord *> *records))completion {
+    dispatch_async(_engineQueue, ^{
+        [self loadSynchronouslyIfNeededForce:NO];
+        NSArray<NXCallRecord *> *snapshot = [self->_records copy] ?: @[];
+        if (completion) {
+            dispatch_async(dispatch_get_main_queue(), ^{
+                completion(snapshot);
+            });
+        }
+    });
+}
+
+@end

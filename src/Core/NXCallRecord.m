@@ -1,4 +1,5 @@
 #import "NXCallRecord.h"
+#import <dlfcn.h>
 
 @implementation NXCallRecord
 
@@ -25,6 +26,141 @@
         return [digits substringFromIndex:2];
     }
     return digits;
+}
+
++ (nullable NSString *)systemFormatPhoneNumber:(NSString *)cleaned {
+    typedef CFTypeRef (*CFPhoneNumberCreateFn)(CFAllocatorRef, CFStringRef, CFStringRef);
+    typedef CFStringRef (*CFPhoneNumberCreateStringFn)(CFAllocatorRef, CFTypeRef, CFOptionFlags);
+    static CFPhoneNumberCreateFn createFn = NULL;
+    static CFPhoneNumberCreateStringFn createStrFn = NULL;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        void *handle = dlopen("/System/Library/PrivateFrameworks/CorePhoneNumbers.framework/CorePhoneNumbers", RTLD_LAZY);
+        if (handle) {
+            createFn = (CFPhoneNumberCreateFn)dlsym(handle, "CFPhoneNumberCreate");
+            createStrFn = (CFPhoneNumberCreateStringFn)dlsym(handle, "CFPhoneNumberCreateString");
+        }
+    });
+    if (!createFn || !createStrFn || cleaned.length == 0) return nil;
+    CFTypeRef pn = createFn(kCFAllocatorDefault, (__bridge CFStringRef)cleaned, CFSTR("cn"));
+    if (!pn) return nil;
+    CFStringRef formatted = createStrFn(kCFAllocatorDefault, pn, 5);
+    CFRelease(pn);
+    if (!formatted) return nil;
+    NSString *result = (__bridge_transfer NSString *)formatted;
+    return result.length > 0 ? result : nil;
+}
+
++ (NSString *)formatChinaLocalSubscriber:(NSString *)sub {
+    if (sub.length == 8) {
+        return [NSString stringWithFormat:@"%@ %@",
+                [sub substringToIndex:4],
+                [sub substringFromIndex:4]];
+    }
+    return sub;
+}
+
++ (NSString *)formatPhoneNumber:(nullable NSString *)raw {
+    if (raw.length == 0) return @"";
+    NSString *trimmed = [raw stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+    if (trimmed.length == 0) return @"";
+
+    // Keep emails / alphanumeric identifiers untouched
+    if ([trimmed containsString:@"@"]) return trimmed;
+    NSCharacterSet *letters = [NSCharacterSet letterCharacterSet];
+    if ([trimmed rangeOfCharacterFromSet:letters].location != NSNotFound) {
+        return trimmed;
+    }
+
+    // Strip spaces, dashes, ASCII & fullwidth parentheses, middle dots
+    NSMutableString *clean = [NSMutableString stringWithCapacity:trimmed.length];
+    BOOL hasLeadingPlus = [trimmed hasPrefix:@"+"];
+    if (hasLeadingPlus) {
+        [clean appendString:@"+"];
+    }
+    for (NSUInteger i = 0; i < trimmed.length; i++) {
+        unichar ch = [trimmed characterAtIndex:i];
+        if (ch >= '0' && ch <= '9') {
+            [clean appendFormat:@"%C", ch];
+        } else if (ch == '*' || ch == '#') {
+            return trimmed;
+        }
+    }
+
+    if (clean.length <= (hasLeadingPlus ? 1 : 0)) {
+        return trimmed;
+    }
+
+    // +86 ... (China international format)
+    if ([clean hasPrefix:@"+86"] && clean.length > 3) {
+        NSString *rest = [clean substringFromIndex:3];
+        if (rest.length == 11 && [rest hasPrefix:@"1"]) {
+            return [NSString stringWithFormat:@"+86 %@ %@ %@",
+                    [rest substringWithRange:NSMakeRange(0, 3)],
+                    [rest substringWithRange:NSMakeRange(3, 4)],
+                    [rest substringWithRange:NSMakeRange(7, 4)]];
+        }
+        if (rest.length <= 6) {
+            return [NSString stringWithFormat:@"+86 %@", rest];
+        }
+        if ([rest hasPrefix:@"0"] && rest.length >= 10 && rest.length <= 12) {
+            NSString *areaPrefix2 = [rest substringToIndex:2];
+            NSUInteger areaLen = ([areaPrefix2 isEqualToString:@"01"] || [areaPrefix2 isEqualToString:@"02"]) ? 3 : 4;
+            if (rest.length > areaLen + 4) {
+                NSString *area = [rest substringToIndex:areaLen];
+                NSString *sub = [self formatChinaLocalSubscriber:[rest substringFromIndex:areaLen]];
+                return [NSString stringWithFormat:@"+86 %@ %@", area, sub];
+            }
+        }
+        if (rest.length >= 9 && rest.length <= 11 && ![rest hasPrefix:@"0"]) {
+            if ([rest hasPrefix:@"10"] || [rest hasPrefix:@"2"]) {
+                NSString *area = [rest substringToIndex:2];
+                NSString *sub = [self formatChinaLocalSubscriber:[rest substringFromIndex:2]];
+                return [NSString stringWithFormat:@"+86 %@ %@", area, sub];
+            }
+            if (![rest hasPrefix:@"1"]) {
+                NSString *area = [rest substringToIndex:3];
+                NSString *sub = [self formatChinaLocalSubscriber:[rest substringFromIndex:3]];
+                return [NSString stringWithFormat:@"+86 %@ %@", area, sub];
+            }
+        }
+        return [NSString stringWithFormat:@"+86 %@", rest];
+    }
+
+    // Other international numbers (+1, +852, +44, ...)
+    if (hasLeadingPlus) {
+        NSString *sys = [self systemFormatPhoneNumber:clean];
+        return sys.length > 0 ? sys : trimmed;
+    }
+
+    // Domestic China numbers (no +)
+    NSString *d = clean;
+    if (d.length == 11 && [d hasPrefix:@"1"]) {
+        return [NSString stringWithFormat:@"%@ %@ %@",
+                [d substringWithRange:NSMakeRange(0, 3)],
+                [d substringWithRange:NSMakeRange(3, 4)],
+                [d substringWithRange:NSMakeRange(7, 4)]];
+    }
+    if (d.length == 10 && ([d hasPrefix:@"400"] || [d hasPrefix:@"800"])) {
+        return [NSString stringWithFormat:@"%@ %@ %@",
+                [d substringWithRange:NSMakeRange(0, 3)],
+                [d substringWithRange:NSMakeRange(3, 3)],
+                [d substringWithRange:NSMakeRange(6, 4)]];
+    }
+    if ([d hasPrefix:@"0"] && d.length >= 10 && d.length <= 12) {
+        NSString *p2 = [d substringToIndex:2];
+        NSUInteger areaLen = ([p2 isEqualToString:@"01"] || [p2 isEqualToString:@"02"]) ? 3 : 4;
+        if (d.length > areaLen + 4) {
+            NSString *area = [d substringToIndex:areaLen];
+            NSString *sub = [self formatChinaLocalSubscriber:[d substringFromIndex:areaLen]];
+            return [NSString stringWithFormat:@"%@ %@", area, sub];
+        }
+    }
+    if (d.length <= 6) {
+        return d;
+    }
+    NSString *sys = [self systemFormatPhoneNumber:d];
+    return sys.length > 0 ? sys : trimmed;
 }
 
 + (BOOL)isPureASCII:(NSString *)text {
@@ -194,24 +330,27 @@
         self.displayName = self.address.length > 0 ? self.address : @"未知号码";
     }
 
-    NSMutableArray<NSString *> *parts = [NSMutableArray arrayWithCapacity:7];
+    NSMutableArray<NSString *> *parts = [NSMutableArray arrayWithCapacity:9];
     if (self.displayName.length > 0) [parts addObject:self.displayName.lowercaseString];
     if (self.address.length > 0) [parts addObject:self.address.lowercaseString];
     if (self.nickname.length > 0) [parts addObject:self.nickname.lowercaseString];
     if (self.organization.length > 0) [parts addObject:self.organization.lowercaseString];
     if (self.location.length > 0) [parts addObject:self.location.lowercaseString];
+    if (self.simLabel.length > 0) [parts addObject:self.simLabel.lowercaseString];
+    if (self.simShortLabel.length > 0) [parts addObject:self.simShortLabel.lowercaseString];
     NSString *svc = [self serviceDisplayName];
     if (svc.length > 0) [parts addObject:svc.lowercaseString];
     if (self.serviceProvider.length > 0) [parts addObject:self.serviceProvider.lowercaseString];
 
     self.searchableText = [parts componentsJoinedByString:@" "];
 
-    // Build pinyin over name + nickname + organization + location
-    NSMutableArray<NSString *> *pinyinSources = [NSMutableArray arrayWithCapacity:4];
+    // Build pinyin over name + nickname + organization + location + simLabel
+    NSMutableArray<NSString *> *pinyinSources = [NSMutableArray arrayWithCapacity:5];
     if (self.displayName.length > 0) [pinyinSources addObject:self.displayName];
     if (self.nickname.length > 0) [pinyinSources addObject:self.nickname];
     if (self.organization.length > 0) [pinyinSources addObject:self.organization];
     if (self.location.length > 0) [pinyinSources addObject:self.location];
+    if (self.simLabel.length > 0) [pinyinSources addObject:self.simLabel];
 
     if (pinyinSources.count > 0) {
         NSMutableArray<NSString *> *fullList = [NSMutableArray arrayWithCapacity:pinyinSources.count];
