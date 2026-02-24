@@ -3,12 +3,6 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
-@interface NXCallSearchHeaderView : UIView
-
-@property (nonatomic, copy, nullable) void (^onTap)(void);
-
-@end
-
 @interface NXCallSearchResultsViewController : UIViewController <UITableViewDataSource, UITableViewDelegate, UITextFieldDelegate>
 
 @end

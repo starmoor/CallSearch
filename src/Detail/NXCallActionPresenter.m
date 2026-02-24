@@ -91,9 +91,28 @@
     NSMutableArray<NSString *> *lines = [NSMutableArray array];
     [lines addObject:[NSString stringWithFormat:@"时间：%@", [self formatExactTimestamp:record.date]]];
     if (record.address.length > 0) {
-        [lines addObject:[NSString stringWithFormat:@"号码：%@", record.address]];
+        [lines addObject:[NSString stringWithFormat:@"对方：%@", [NXCallRecord formatPhoneNumber:record.address]]];
     }
-    [lines addObject:[NSString stringWithFormat:@"类型：%@ · %@", [record directionDisplayName], [record serviceDisplayName]]];
+    NSString *formattedLocal = record.simPhoneNumber.length > 0
+        ? [NXCallRecord formatPhoneNumber:record.simPhoneNumber]
+        : nil;
+    NSString *localInfo = nil;
+    if (record.simLabel.length > 0 && formattedLocal.length > 0) {
+        localInfo = [NSString stringWithFormat:@"%@ · %@", record.simLabel, formattedLocal];
+    } else if (record.simLabel.length > 0) {
+        localInfo = record.simLabel;
+    } else if (formattedLocal.length > 0) {
+        localInfo = formattedLocal;
+    }
+    if (localInfo.length > 0) {
+        [lines addObject:[NSString stringWithFormat:@"本机：%@", localInfo]];
+    }
+    NSString *svc = [record serviceDisplayName];
+    if (svc.length > 0 && ![svc isEqualToString:@"语音"] && ![svc isEqualToString:@"电话"]) {
+        [lines addObject:[NSString stringWithFormat:@"类型：%@ · %@", [record directionDisplayName], svc]];
+    } else {
+        [lines addObject:[NSString stringWithFormat:@"类型：%@", [record directionDisplayName]]];
+    }
     [lines addObject:[NSString stringWithFormat:@"时长：%@", [record formattedDuration]]];
     if (record.location.length > 0) {
         [lines addObject:[NSString stringWithFormat:@"归属地：%@", record.location]];

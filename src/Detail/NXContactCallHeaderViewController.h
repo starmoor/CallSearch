@@ -3,9 +3,9 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
-@interface NXCallPeerHistoryViewController : UIViewController <UITableViewDataSource, UITableViewDelegate>
+@interface NXContactCallHeaderViewController : UIViewController
 
-@property (nonatomic, assign) BOOL hideContactButton;
+@property (nonatomic, copy, nullable) void (^onHistoryChanged)(void);
 
 - (instancetype)initWithSeedRecord:(NXCallRecord *)record;
 

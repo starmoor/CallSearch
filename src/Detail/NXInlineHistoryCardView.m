@@ -1,17 +1,22 @@
 #import "NXInlineHistoryCardView.h"
+#import "NXCallHistoryEngine.h"
+#import "NXCallUtils.h"
 #import <QuartzCore/QuartzCore.h>
 
 static const NSUInteger kNXCollapsedRowLimit = 3;
 static const NSUInteger kNXExpandedMaxVisibleRows = 9;
 static const CGFloat kNXInlineRowHeight = 38.0;
+static const CGFloat kNXInlineMultiPeerRowHeight = 52.0;
 static NSString * const kNXInlineRowCellId = @"NXInlineCallRowCell";
 
 #pragma mark - NXInlineCallRowCell
 
 @interface NXInlineCallRowCell : UITableViewCell
 @property (nonatomic, strong) UILabel *timeLabel;
+@property (nonatomic, strong) UILabel *simBadgeLabel;
 @property (nonatomic, strong) UILabel *statusLabel;
 @property (nonatomic, strong) UILabel *durationLabel;
+@property (nonatomic, strong) UILabel *peerAddressLabel;
 @property (nonatomic, strong) UIView *bottomSeparator;
 @end
 
@@ -23,20 +28,31 @@ static NSString * const kNXInlineRowCellId = @"NXInlineCallRowCell";
         self.backgroundColor = [UIColor clearColor];
         self.contentView.backgroundColor = [UIColor clearColor];
 
+        UIView *topRow = [[UIView alloc] init];
+        topRow.translatesAutoresizingMaskIntoConstraints = NO;
+
         _timeLabel = [[UILabel alloc] init];
         _timeLabel.font = [UIFont monospacedDigitSystemFontOfSize:14.0 weight:UIFontWeightRegular];
         _timeLabel.textColor = [UIColor labelColor];
         _timeLabel.translatesAutoresizingMaskIntoConstraints = NO;
         [_timeLabel setContentCompressionResistancePriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
         [_timeLabel setContentHuggingPriority:UILayoutPriorityDefaultHigh forAxis:UILayoutConstraintAxisHorizontal];
-        [self.contentView addSubview:_timeLabel];
+        [topRow addSubview:_timeLabel];
+
+        _simBadgeLabel = NXMakeSIMBadgeLabel();
 
         _statusLabel = [[UILabel alloc] init];
         _statusLabel.font = [UIFont systemFontOfSize:13.5 weight:UIFontWeightRegular];
         _statusLabel.lineBreakMode = NSLineBreakByTruncatingTail;
         _statusLabel.translatesAutoresizingMaskIntoConstraints = NO;
         [_statusLabel setContentCompressionResistancePriority:UILayoutPriorityDefaultLow forAxis:UILayoutConstraintAxisHorizontal];
-        [self.contentView addSubview:_statusLabel];
+
+        UIStackView *statusStack = [[UIStackView alloc] initWithArrangedSubviews:@[_simBadgeLabel, _statusLabel]];
+        statusStack.axis = UILayoutConstraintAxisHorizontal;
+        statusStack.alignment = UIStackViewAlignmentCenter;
+        statusStack.spacing = 5.0;
+        statusStack.translatesAutoresizingMaskIntoConstraints = NO;
+        [topRow addSubview:statusStack];
 
         _durationLabel = [[UILabel alloc] init];
         _durationLabel.font = [UIFont monospacedDigitSystemFontOfSize:13.0 weight:UIFontWeightRegular];
@@ -45,7 +61,21 @@ static NSString * const kNXInlineRowCellId = @"NXInlineCallRowCell";
         _durationLabel.translatesAutoresizingMaskIntoConstraints = NO;
         [_durationLabel setContentCompressionResistancePriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
         [_durationLabel setContentHuggingPriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
-        [self.contentView addSubview:_durationLabel];
+        [topRow addSubview:_durationLabel];
+
+        _peerAddressLabel = [[UILabel alloc] init];
+        _peerAddressLabel.font = [UIFont monospacedDigitSystemFontOfSize:12.0 weight:UIFontWeightRegular];
+        _peerAddressLabel.textColor = [UIColor secondaryLabelColor];
+        _peerAddressLabel.lineBreakMode = NSLineBreakByTruncatingMiddle;
+        _peerAddressLabel.hidden = YES;
+        _peerAddressLabel.translatesAutoresizingMaskIntoConstraints = NO;
+
+        UIStackView *rowStack = [[UIStackView alloc] initWithArrangedSubviews:@[topRow, _peerAddressLabel]];
+        rowStack.axis = UILayoutConstraintAxisVertical;
+        rowStack.alignment = UIStackViewAlignmentFill;
+        rowStack.spacing = 2.0;
+        rowStack.translatesAutoresizingMaskIntoConstraints = NO;
+        [self.contentView addSubview:rowStack];
 
         _bottomSeparator = [[UIView alloc] init];
         _bottomSeparator.backgroundColor = [UIColor separatorColor];
@@ -54,16 +84,25 @@ static NSString * const kNXInlineRowCellId = @"NXInlineCallRowCell";
 
         CGFloat hairline = 1.0 / [UIScreen mainScreen].scale;
         [NSLayoutConstraint activateConstraints:@[
-            [_timeLabel.leadingAnchor constraintEqualToAnchor:self.contentView.leadingAnchor constant:14.0],
-            [_timeLabel.centerYAnchor constraintEqualToAnchor:self.contentView.centerYAnchor],
+            [rowStack.leadingAnchor constraintEqualToAnchor:self.contentView.leadingAnchor constant:14.0],
+            [rowStack.trailingAnchor constraintEqualToAnchor:self.contentView.trailingAnchor constant:-14.0],
+            [rowStack.centerYAnchor constraintEqualToAnchor:self.contentView.centerYAnchor],
+
+            [topRow.heightAnchor constraintEqualToConstant:20.0],
+
+            [_timeLabel.leadingAnchor constraintEqualToAnchor:topRow.leadingAnchor],
+            [_timeLabel.centerYAnchor constraintEqualToAnchor:topRow.centerYAnchor],
             [_timeLabel.widthAnchor constraintGreaterThanOrEqualToConstant:92.0],
 
-            [_durationLabel.trailingAnchor constraintEqualToAnchor:self.contentView.trailingAnchor constant:-14.0],
-            [_durationLabel.centerYAnchor constraintEqualToAnchor:self.contentView.centerYAnchor],
+            [_durationLabel.trailingAnchor constraintEqualToAnchor:topRow.trailingAnchor],
+            [_durationLabel.centerYAnchor constraintEqualToAnchor:topRow.centerYAnchor],
 
-            [_statusLabel.leadingAnchor constraintEqualToAnchor:_timeLabel.trailingAnchor constant:10.0],
-            [_statusLabel.centerYAnchor constraintEqualToAnchor:self.contentView.centerYAnchor],
-            [_statusLabel.trailingAnchor constraintLessThanOrEqualToAnchor:_durationLabel.leadingAnchor constant:-8.0],
+            [_simBadgeLabel.heightAnchor constraintEqualToConstant:15.0],
+            [_simBadgeLabel.widthAnchor constraintGreaterThanOrEqualToConstant:16.0],
+
+            [statusStack.leadingAnchor constraintEqualToAnchor:_timeLabel.trailingAnchor constant:10.0],
+            [statusStack.centerYAnchor constraintEqualToAnchor:topRow.centerYAnchor],
+            [statusStack.trailingAnchor constraintLessThanOrEqualToAnchor:_durationLabel.leadingAnchor constant:-8.0],
 
             [_bottomSeparator.leadingAnchor constraintEqualToAnchor:self.contentView.leadingAnchor constant:14.0],
             [_bottomSeparator.trailingAnchor constraintEqualToAnchor:self.contentView.trailingAnchor],
@@ -107,8 +146,19 @@ static NSString * const kNXInlineRowCellId = @"NXInlineCallRowCell";
     return [ymdhmFmt stringFromDate:date];
 }
 
-- (void)configureWithRecord:(NXCallRecord *)record showSeparator:(BOOL)showSeparator {
+- (void)configureWithRecord:(NXCallRecord *)record
+              showPeerAddress:(BOOL)showPeerAddress
+                showSeparator:(BOOL)showSeparator {
     self.timeLabel.text = [NXInlineCallRowCell formatCompactDate:record.date];
+
+    BOOL showSIMBadge = ([NXCallHistoryEngine sharedEngine].hasMultipleSIMs && record.simShortLabel.length > 0);
+    if (showSIMBadge) {
+        self.simBadgeLabel.text = [NSString stringWithFormat:@" %@ ", record.simShortLabel];
+        self.simBadgeLabel.hidden = NO;
+    } else {
+        self.simBadgeLabel.text = nil;
+        self.simBadgeLabel.hidden = YES;
+    }
 
     if (record.direction == NXCallDirectionMissed) {
         self.statusLabel.text = record.isVideo ? @"未接视频" : @"未接来电";
@@ -124,12 +174,21 @@ static NSString * const kNXInlineRowCellId = @"NXInlineCallRowCell";
     if (record.serviceProvider.length > 0 &&
         [record.serviceProvider rangeOfString:@"Telephony" options:NSCaseInsensitiveSearch].location == NSNotFound) {
         NSString *svc = [record serviceDisplayName];
-        if (svc.length > 0 && ![svc isEqualToString:@"电话"]) {
+        if (svc.length > 0 && ![svc isEqualToString:@"电话"] && ![svc isEqualToString:@"语音"]) {
             self.statusLabel.text = [NSString stringWithFormat:@"%@ · %@", self.statusLabel.text, svc];
         }
     }
 
     self.durationLabel.text = (record.direction == NXCallDirectionMissed) ? @"" : [record formattedDuration];
+
+    if (showPeerAddress && record.address.length > 0) {
+        self.peerAddressLabel.text = [NXCallRecord formatPhoneNumber:record.address];
+        self.peerAddressLabel.hidden = NO;
+    } else {
+        self.peerAddressLabel.text = nil;
+        self.peerAddressLabel.hidden = YES;
+    }
+
     self.bottomSeparator.hidden = !showSeparator;
 }
 
@@ -141,6 +200,7 @@ static NSString * const kNXInlineRowCellId = @"NXInlineCallRowCell";
 @property (nonatomic, copy) NSArray<NXCallRecord *> *records;
 @property (nonatomic, strong, nullable) NXCallPeerStats *stats;
 @property (nonatomic, assign) BOOL isExpanded;
+@property (nonatomic, assign) BOOL hasMultiplePeerAddresses;
 
 @property (nonatomic, strong) UIStackView *mainStack;
 @property (nonatomic, strong) UILabel *titleLabel;
@@ -346,6 +406,21 @@ static NSString * const kNXInlineRowCellId = @"NXInlineCallRowCell";
     self.records = records ?: @[];
     self.stats = stats;
 
+    NSMutableSet<NSString *> *distinctPeers = [NSMutableSet set];
+    for (NXCallRecord *rec in self.records) {
+        if (rec.address.length == 0) continue;
+        NSString *digits = [NXCallRecord normalizeDigits:rec.address];
+        NSString *key = digits.length > 0 ? ([NXCallRecord stripChinaPrefix:digits] ?: digits) : rec.address.lowercaseString;
+        if (key.length > 0) {
+            [distinctPeers addObject:key];
+            if (distinctPeers.count >= 2) break;
+        }
+    }
+    self.hasMultiplePeerAddresses = (distinctPeers.count >= 2);
+    CGFloat rowH = self.hasMultiplePeerAddresses ? kNXInlineMultiPeerRowHeight : kNXInlineRowHeight;
+    self.tableView.rowHeight = rowH;
+    self.tableView.estimatedRowHeight = rowH;
+
     if (self.records.count <= kNXCollapsedRowLimit) {
         self.isExpanded = NO;
     }
@@ -389,7 +464,8 @@ static NSString * const kNXInlineRowCellId = @"NXInlineCallRowCell";
 
     NSUInteger maxVisibleRows = self.isExpanded ? kNXExpandedMaxVisibleRows : kNXCollapsedRowLimit;
     NSUInteger visibleRows = MIN(shownCount, maxVisibleRows);
-    self.tableHeightConstraint.constant = visibleRows * kNXInlineRowHeight;
+    CGFloat rowH = self.hasMultiplePeerAddresses ? kNXInlineMultiPeerRowHeight : kNXInlineRowHeight;
+    self.tableHeightConstraint.constant = visibleRows * rowH;
 
     BOOL scrollable = (self.isExpanded && shownCount > kNXExpandedMaxVisibleRows);
     self.tableView.scrollEnabled = scrollable;
@@ -448,7 +524,9 @@ static NSString * const kNXInlineRowCellId = @"NXInlineCallRowCell";
     NSUInteger row = (NSUInteger)indexPath.row;
     NSUInteger totalShown = [self displayedRowCount];
     NXCallRecord *rec = self.records[row];
-    [cell configureWithRecord:rec showSeparator:(row + 1 < totalShown)];
+    [cell configureWithRecord:rec
+              showPeerAddress:self.hasMultiplePeerAddresses
+                showSeparator:(row + 1 < totalShown)];
     return cell;
 }
 
