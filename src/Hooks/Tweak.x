@@ -5,8 +5,11 @@
 #import <objc/runtime.h>
 #import "NXCallHistoryEngine.h"
 #import "NXCallActionPresenter.h"
+#import "NXCallSearchHeaderView.h"
 #import "NXCallSearchResultsViewController.h"
 #import "NXInlineHistoryCardView.h"
+#import "NXRecentsMultiSelectController.h"
+#import "NXCallUtils.h"
 
 @interface MPRecentsTableViewController : UITableViewController
 @end
@@ -93,189 +96,24 @@ static void NXAttachSearchHeaderIfNeeded(UIViewController *vc) {
 
 #pragma mark - Native Recents (i) Inline Expandable History Card
 
-static id NXSafeKVC(id obj, NSString *key) {
-    if (!obj || key.length == 0) return nil;
-    @try {
-        return [obj valueForKey:key];
-    } @catch (__unused NSException *ex) {
-        return nil;
-    }
-}
-
-static BOOL NXColorIsOpaqueish(UIColor *color) {
-    if (!color || color == [UIColor clearColor]) return NO;
-    CGFloat alpha = 0.0;
-    if ([color getWhite:nil alpha:&alpha]) {
-        return alpha > 0.05;
-    }
-    if ([color getRed:nil green:nil blue:nil alpha:&alpha]) {
-        return alpha > 0.05;
-    }
-    return CGColorGetAlpha(color.CGColor) > 0.05;
-}
-
 static void NXUpdateCardEmbeddedAppearance(UIViewController *vc, NXInlineHistoryCardView *card) {
     if (!vc || !card) return;
-    UIView *cursor = vc.view.superview;
-    BOOL inOpaqueCell = NO;
-    while (cursor) {
-        if ([cursor isKindOfClass:[UITableViewCell class]]) {
-            UITableViewCell *cell = (UITableViewCell *)cursor;
-            if (NXColorIsOpaqueish(cell.backgroundColor) ||
-                NXColorIsOpaqueish(cell.contentView.backgroundColor) ||
-                (cell.backgroundView != nil && NXColorIsOpaqueish(cell.backgroundView.backgroundColor))) {
-                inOpaqueCell = YES;
-            } else if (@available(iOS 14.0, *)) {
-                UIBackgroundConfiguration *cfg = cell.backgroundConfiguration;
-                if (cfg && NXColorIsOpaqueish(cfg.backgroundColor)) {
-                    inOpaqueCell = YES;
-                }
-            }
-            break;
-        }
-        cursor = cursor.superview;
-    }
-    card.embeddedInCardCell = inOpaqueCell;
-}
-
-static void NXSyncEnclosingTableHeight(UIViewController *vc, BOOL animated) {
-    if (!vc || !vc.isViewLoaded) return;
-
-    [vc.view setNeedsLayout];
-    [vc.view layoutIfNeeded];
-
-    CGFloat w = vc.view.bounds.size.width;
-    if (w > 1.0) {
-        CGSize fit = [vc.view systemLayoutSizeFittingSize:CGSizeMake(w, UILayoutFittingCompressedSize.height)
-                            withHorizontalFittingPriority:UILayoutPriorityRequired
-                                  verticalFittingPriority:UILayoutPriorityFittingSizeLevel];
-        if (fit.height > 1.0 && fabs(vc.preferredContentSize.height - fit.height) > 0.5) {
-            vc.preferredContentSize = CGSizeMake(w, fit.height);
-        }
-    }
-
-    UITableViewCell *enclosingCell = nil;
-    UITableView *enclosingTable = nil;
-    UIView *cursor = vc.view.superview;
-    while (cursor) {
-        if (!enclosingCell && [cursor isKindOfClass:[UITableViewCell class]]) {
-            enclosingCell = (UITableViewCell *)cursor;
-        }
-        if ([cursor isKindOfClass:[UITableView class]]) {
-            enclosingTable = (UITableView *)cursor;
-            break;
-        }
-        cursor = cursor.superview;
-    }
-
-    if (!enclosingTable || enclosingTable.window == nil) return;
-
-    if (enclosingCell) {
-        if (animated) {
-            [enclosingTable beginUpdates];
-            [enclosingTable endUpdates];
-        } else {
-            [UIView performWithoutAnimation:^{
-                [enclosingTable beginUpdates];
-                [enclosingTable endUpdates];
-            }];
-        }
-    } else if (enclosingTable.tableHeaderView && [vc.view isDescendantOfView:enclosingTable.tableHeaderView]) {
-        UIView *header = enclosingTable.tableHeaderView;
-        CGFloat tw = enclosingTable.bounds.size.width;
-        if (tw > 1.0) {
-            CGSize target = [header systemLayoutSizeFittingSize:CGSizeMake(tw, UILayoutFittingCompressedSize.height)
-                                  withHorizontalFittingPriority:UILayoutPriorityRequired
-                                        verticalFittingPriority:UILayoutPriorityFittingSizeLevel];
-            if (target.height > 1.0 && fabs(header.frame.size.height - target.height) > 0.5) {
-                void (^applyHeader)(void) = ^{
-                    CGRect f = header.frame;
-                    f.size.height = target.height;
-                    header.frame = f;
-                    enclosingTable.tableHeaderView = header;
-                };
-                if (animated) {
-                    [UIView animateWithDuration:0.22 animations:applyHeader];
-                } else {
-                    applyHeader();
-                }
-            }
-        }
-    }
+    card.embeddedInCardCell = NXIsInOpaqueTableCell(vc.view);
 }
 
 static void NXRefreshInlineHistoryCard(MPRecentsContactHeaderViewController *vc);
 
-static void NXConfirmDeleteAddressFromHeader(MPRecentsContactHeaderViewController *vc, NSString *address) {
-    if (!vc || address.length == 0) return;
+static void NXHandleInlineCardDeleteTap(MPRecentsContactHeaderViewController *vc, UIView *sourceView) {
+    if (!vc) return;
+    NSArray<NXCallRecord *> *records = objc_getAssociatedObject(vc, kNXInlineRecordsKey);
     UIViewController *presenter = vc.parentViewController ?: vc;
     __weak MPRecentsContactHeaderViewController *weakVC = vc;
-    [NXCallActionPresenter presentDeleteConfirmationFromViewController:presenter
-                                                               address:address
-                                                             onDeleted:^(__unused NSUInteger deletedCount) {
+    NXPresentDeleteAddressPicker(presenter, records, sourceView, ^(__unused NSUInteger deletedCount) {
         MPRecentsContactHeaderViewController *strongVC = weakVC;
         if (!strongVC) return;
         objc_setAssociatedObject(strongVC, kNXInlineDidDeleteKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         NXRefreshInlineHistoryCard(strongVC);
-    }];
-}
-
-static void NXHandleInlineCardDeleteTap(MPRecentsContactHeaderViewController *vc, UIView *sourceView) {
-    if (!vc) return;
-    NSArray<NXCallRecord *> *records = objc_getAssociatedObject(vc, kNXInlineRecordsKey);
-    NSMutableOrderedSet<NSString *> *seenKeys = [NSMutableOrderedSet orderedSet];
-    NSMutableArray<NSString *> *uniqueAddresses = [NSMutableArray array];
-    NSMutableDictionary<NSString *, NSNumber *> *countsByKey = [NSMutableDictionary dictionary];
-    NSMutableDictionary<NSString *, NSString *> *displayAddrByKey = [NSMutableDictionary dictionary];
-
-    for (NXCallRecord *rec in records) {
-        if (rec.address.length == 0) continue;
-        NSString *digits = [NXCallRecord normalizeDigits:rec.address];
-        NSString *key = digits.length > 0 ? ([NXCallRecord stripChinaPrefix:digits] ?: digits) : rec.address.lowercaseString;
-        if (key.length == 0) key = rec.address;
-        countsByKey[key] = @(countsByKey[key].unsignedIntegerValue + 1);
-        if (![seenKeys containsObject:key]) {
-            [seenKeys addObject:key];
-            [uniqueAddresses addObject:rec.address];
-            displayAddrByKey[key] = rec.address;
-        }
-    }
-
-    if (uniqueAddresses.count == 0) return;
-
-    if (uniqueAddresses.count == 1) {
-        NXConfirmDeleteAddressFromHeader(vc, uniqueAddresses.firstObject);
-        return;
-    }
-
-    UIAlertController *picker = [UIAlertController alertControllerWithTitle:@"选择要清空通话记录的号码"
-                                                                    message:nil
-                                                             preferredStyle:UIAlertControllerStyleActionSheet];
-    __weak MPRecentsContactHeaderViewController *weakVC = vc;
-    for (NSString *key in seenKeys) {
-        NSString *addr = displayAddrByKey[key];
-        NSUInteger cnt = countsByKey[key].unsignedIntegerValue;
-        NSString *title = [NSString stringWithFormat:@"%@（%lu 条）", addr, (unsigned long)cnt];
-        [picker addAction:[UIAlertAction actionWithTitle:title
-                                                   style:UIAlertActionStyleDestructive
-                                                 handler:^(__unused UIAlertAction *action) {
-            MPRecentsContactHeaderViewController *strongVC = weakVC;
-            if (strongVC) {
-                NXConfirmDeleteAddressFromHeader(strongVC, addr);
-            }
-        }]];
-    }
-    [picker addAction:[UIAlertAction actionWithTitle:@"取消"
-                                               style:UIAlertActionStyleCancel
-                                             handler:nil]];
-
-    if (picker.popoverPresentationController && sourceView) {
-        picker.popoverPresentationController.sourceView = sourceView;
-        picker.popoverPresentationController.sourceRect = sourceView.bounds;
-    }
-
-    UIViewController *presenter = vc.parentViewController ?: vc;
-    [presenter presentViewController:picker animated:YES completion:nil];
+    });
 }
 
 static void NXPresentInlineRecordDetail(MPRecentsContactHeaderViewController *vc, NXCallRecord *rec, UIView *sourceView) {
@@ -527,6 +365,68 @@ static void NXAttachInlineHistoryCardIfNeeded(MPRecentsContactHeaderViewControll
     NXRefreshInlineHistoryCard(vc);
 }
 
+#pragma mark - Recents Multi-Select Delegate Injection
+
+static IMP gOrigDidDeselectIMP = NULL;
+
+static void NXRecentsDidDeselectRow(id self, SEL _cmd, UITableView *tableView, NSIndexPath *indexPath) {
+    if ([self isKindOfClass:[UIViewController class]] && ((UIViewController *)self).isEditing) {
+        [[NXRecentsMultiSelectController controllerForRecentsViewController:(UIViewController *)self] handleSelectionChanged];
+        return;
+    }
+    if (gOrigDidDeselectIMP) {
+        ((void (*)(id, SEL, UITableView *, NSIndexPath *))gOrigDidDeselectIMP)(self, _cmd, tableView, indexPath);
+    }
+}
+
+static BOOL NXRecentsShouldBeginMultiSelect(id self, SEL _cmd, UITableView *tableView, NSIndexPath *indexPath) {
+    return YES;
+}
+
+static void NXRecentsDidBeginMultiSelect(id self, SEL _cmd, UITableView *tableView, NSIndexPath *indexPath) {
+    if (![self isKindOfClass:[UIViewController class]]) return;
+    UIViewController *vc = (UIViewController *)self;
+    if (!vc.isEditing) {
+        [vc setEditing:YES animated:YES];
+    }
+    [[NXRecentsMultiSelectController controllerForRecentsViewController:vc] handleSelectionChanged];
+}
+
+static void NXRecentsDidEndMultiSelect(id self, SEL _cmd, UITableView *tableView) {
+    if (![self isKindOfClass:[UIViewController class]]) return;
+    [[NXRecentsMultiSelectController controllerForRecentsViewController:(UIViewController *)self] handleSelectionChanged];
+}
+
+static void NXInstallRecentsMultiSelectDelegates(Class cls) {
+    if (!cls) return;
+
+    SEL deselectSel = @selector(tableView:didDeselectRowAtIndexPath:);
+    if (!class_addMethod(cls, deselectSel, (IMP)NXRecentsDidDeselectRow, "v@:@@")) {
+        Method origDeselect = class_getInstanceMethod(cls, deselectSel);
+        if (origDeselect) {
+            gOrigDidDeselectIMP = method_setImplementation(origDeselect, (IMP)NXRecentsDidDeselectRow);
+        }
+    }
+
+    SEL shouldBeginSel = @selector(tableView:shouldBeginMultipleSelectionInteractionAtIndexPath:);
+    if (!class_addMethod(cls, shouldBeginSel, (IMP)NXRecentsShouldBeginMultiSelect, "B@:@@")) {
+        Method m = class_getInstanceMethod(cls, shouldBeginSel);
+        if (m) method_setImplementation(m, (IMP)NXRecentsShouldBeginMultiSelect);
+    }
+
+    SEL didBeginSel = @selector(tableView:didBeginMultipleSelectionInteractionAtIndexPath:);
+    if (!class_addMethod(cls, didBeginSel, (IMP)NXRecentsDidBeginMultiSelect, "v@:@@")) {
+        Method m = class_getInstanceMethod(cls, didBeginSel);
+        if (m) method_setImplementation(m, (IMP)NXRecentsDidBeginMultiSelect);
+    }
+
+    SEL didEndSel = @selector(tableViewDidEndMultipleSelectionInteraction:);
+    if (!class_addMethod(cls, didEndSel, (IMP)NXRecentsDidEndMultiSelect, "v@:@")) {
+        Method m = class_getInstanceMethod(cls, didEndSel);
+        if (m) method_setImplementation(m, (IMP)NXRecentsDidEndMultiSelect);
+    }
+}
+
 %group MPRecentsHook
 
 %hook MPRecentsTableViewController
@@ -534,11 +434,20 @@ static void NXAttachInlineHistoryCardIfNeeded(MPRecentsContactHeaderViewControll
 - (void)viewDidLoad {
     %orig;
     NXAttachSearchHeaderIfNeeded(self);
+    [[NXRecentsMultiSelectController controllerForRecentsViewController:self] attachToTableViewIfNeeded:NXTableViewForController(self)];
 }
 
 - (void)viewWillAppear:(BOOL)animated {
     %orig;
     NXAttachSearchHeaderIfNeeded(self);
+    NXRecentsMultiSelectController *multi = [NXRecentsMultiSelectController controllerForRecentsViewController:self];
+    [multi attachToTableViewIfNeeded:NXTableViewForController(self)];
+    [multi handleViewWillAppear];
+}
+
+- (void)viewWillDisappear:(BOOL)animated {
+    %orig;
+    [[NXRecentsMultiSelectController controllerForRecentsViewController:self] handleViewWillDisappear];
 }
 
 - (void)viewDidLayoutSubviews {
@@ -547,6 +456,28 @@ static void NXAttachInlineHistoryCardIfNeeded(MPRecentsContactHeaderViewControll
     if (header) {
         NXSyncHeaderFrameIfNeeded(NXTableViewForController(self), header);
     }
+}
+
+- (void)setEditing:(BOOL)editing animated:(BOOL)animated {
+    UITableView *tv = NXTableViewForController(self);
+    NXRecentsMultiSelectController *multi = [NXRecentsMultiSelectController controllerForRecentsViewController:self];
+    [multi attachToTableViewIfNeeded:tv];
+    if (tv) {
+        tv.allowsMultipleSelectionDuringEditing = YES;
+    }
+    %orig;
+    if (tv) {
+        tv.allowsMultipleSelectionDuringEditing = YES;
+    }
+    [multi handleEditingChanged:editing animated:animated];
+}
+
+- (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {
+    if (self.isEditing) {
+        [[NXRecentsMultiSelectController controllerForRecentsViewController:self] handleSelectionChanged];
+        return;
+    }
+    %orig;
 }
 
 %end
@@ -602,7 +533,9 @@ static void NXAttachInlineHistoryCardIfNeeded(MPRecentsContactHeaderViewControll
 
 %ctor {
     @autoreleasepool {
-        if (objc_getClass("MPRecentsTableViewController") != Nil) {
+        Class recentsCls = objc_getClass("MPRecentsTableViewController");
+        if (recentsCls != Nil) {
+            NXInstallRecentsMultiSelectDelegates(recentsCls);
             %init(MPRecentsHook);
         }
         if (objc_getClass("MPRecentsContactHeaderViewController") != Nil) {

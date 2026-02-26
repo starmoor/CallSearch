@@ -23,6 +23,18 @@
 
 static const void *kNXT9OverlayKey = &kNXT9OverlayKey;
 static const void *kNXT9LastDigitsKey = &kNXT9LastDigitsKey;
+static const void *kNXT9ObserverKey = &kNXT9ObserverKey;
+
+static DialerController *NXFindDialerControllerForView(UIView *view) {
+    UIResponder *cursor = view;
+    while (cursor) {
+        if ([cursor isKindOfClass:objc_getClass("DialerController")]) {
+            return (DialerController *)cursor;
+        }
+        cursor = cursor.nextResponder;
+    }
+    return nil;
+}
 
 static NSString *NXReadDialerDigits(DialerController *dc) {
     if (!dc) return @"";
@@ -36,6 +48,25 @@ static NSString *NXReadDialerDigits(DialerController *dc) {
         raw = [lcd numberTextField].text;
     }
     return [NXCallRecord normalizeDigits:raw];
+}
+
+static void NXDialerSyncT9(DialerController *dc);
+
+static void NXRegisterDialerActiveObserverIfNeeded(DialerController *dc) {
+    if (!dc) return;
+    if (objc_getAssociatedObject(dc, kNXT9ObserverKey)) return;
+
+    __weak DialerController *weakDC = dc;
+    id token = [[NSNotificationCenter defaultCenter] addObserverForName:UIApplicationDidBecomeActiveNotification
+                                                                 object:nil
+                                                                  queue:[NSOperationQueue mainQueue]
+                                                             usingBlock:^(__unused NSNotification *note) {
+        DialerController *strongDC = weakDC;
+        if (!strongDC) return;
+        objc_setAssociatedObject(strongDC, kNXT9LastDigitsKey, nil, OBJC_ASSOCIATION_COPY_NONATOMIC);
+        NXDialerSyncT9(strongDC);
+    }];
+    objc_setAssociatedObject(dc, kNXT9ObserverKey, token, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
 }
 
 static void NXAttachT9OverlayIfNeeded(DialerController *dc) {
@@ -97,6 +128,7 @@ static void NXAttachT9OverlayIfNeeded(DialerController *dc) {
     };
 
     objc_setAssociatedObject(dc, kNXT9OverlayKey, overlay, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    NXRegisterDialerActiveObserverIfNeeded(dc);
     [[NXT9SearchEngine sharedEngine] warmUpIfNeeded];
 }
 
@@ -110,6 +142,9 @@ static void NXDialerSyncT9(DialerController *dc) {
     NSString *digits = NXReadDialerDigits(dc) ?: @"";
     NSString *prevDigits = objc_getAssociatedObject(dc, kNXT9LastDigitsKey);
     if (prevDigits && [prevDigits isEqualToString:digits]) {
+        if (digits.length == 0 && !overlay.hidden) {
+            [overlay updateWithResults:@[] queryDigits:@""];
+        }
         return;
     }
     objc_setAssociatedObject(dc, kNXT9LastDigitsKey, digits, OBJC_ASSOCIATION_COPY_NONATOMIC);
@@ -190,6 +225,68 @@ static void NXDialerSyncT9(DialerController *dc) {
     NXDialerSyncT9(self);
 }
 
+- (void)_clearDisplayIfNecessary {
+    %orig;
+    NXDialerSyncT9(self);
+}
+
+- (void)dealloc {
+    id token = objc_getAssociatedObject(self, kNXT9ObserverKey);
+    if (token) {
+        [[NSNotificationCenter defaultCenter] removeObserver:token];
+        objc_setAssociatedObject(self, kNXT9ObserverKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
+    %orig;
+}
+
+%end
+
+%end
+
+%group NXT9LCDHook
+
+%hook PHHandsetDialerLCDView
+
+- (void)setText:(NSString *)text needsFormat:(BOOL)needsFormat {
+    %orig;
+    DialerController *dc = NXFindDialerControllerForView((UIView *)self);
+    if (dc) {
+        NXDialerSyncT9(dc);
+    }
+}
+
+- (void)setText:(NSString *)text needsFormat:(BOOL)needsFormat name:(id)name label:(id)label {
+    %orig;
+    DialerController *dc = NXFindDialerControllerForView((UIView *)self);
+    if (dc) {
+        NXDialerSyncT9(dc);
+    }
+}
+
+- (void)deleteCharacter {
+    %orig;
+    DialerController *dc = NXFindDialerControllerForView((UIView *)self);
+    if (dc) {
+        NXDialerSyncT9(dc);
+    }
+}
+
+%end
+
+%end
+
+%group NXT9LCDTextFieldHook
+
+%hook PHLCDViewTextField
+
+- (void)setText:(NSString *)text {
+    %orig;
+    DialerController *dc = NXFindDialerControllerForView((UIView *)self);
+    if (dc) {
+        NXDialerSyncT9(dc);
+    }
+}
+
 %end
 
 %end
@@ -198,6 +295,12 @@ static void NXDialerSyncT9(DialerController *dc) {
     @autoreleasepool {
         if (objc_getClass("DialerController") != Nil) {
             %init(NXT9DialerHook);
+        }
+        if (objc_getClass("PHHandsetDialerLCDView") != Nil) {
+            %init(NXT9LCDHook);
+        }
+        if (objc_getClass("PHLCDViewTextField") != Nil) {
+            %init(NXT9LCDTextFieldHook);
         }
     }
 }
