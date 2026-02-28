@@ -6,7 +6,7 @@
 
 ## 简体中文
 
-面向越狱设备（**roothide** / **rootless**）的 iOS 电话 App 增强插件，补全全量通话记录检索、永久保留、T9 拨号联想与双卡体验。
+iOS 电话 App 增强插件，补全全量通话记录检索、永久保留、T9 拨号联想与双卡体验。
 
 ### 兼容环境
 
@@ -41,7 +41,7 @@ make clean package FINALPACKAGE=1 THEOS_PACKAGE_SCHEME=roothide   # 或 rootless
 
 ## English
 
-Enhances the stock iOS Phone app on jailbroken devices (**roothide** & **rootless**) with full-history call search, permanent retention, T9 dialpad, and dual-SIM support.
+Enhances the stock iOS Phone app with full-history call search, permanent retention, T9 dialpad, and dual-SIM support.
 
 ### Compatibility
 
