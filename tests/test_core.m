@@ -278,6 +278,20 @@ static void testT9PolyphonicAndHighlighting(void) {
     NSInteger scoreExact = [NXT9SearchEngine pinyinScoreForDigits:@"96" initials:altInit full:altFull offsets:altOffsets];
     NX_ASSERT(scoreExact == 1200, "exact T9 initials score is 1200 (got %ld)", (long)scoreExact);
 
+    // English T9: "John Smith" -> J(5)o(6)h(4)n(6) S(7)m(6)i(4)t(8)h(4)
+    NSString *enInit = nil, *enFull = nil;
+    NSArray<NSNumber *> *enOffsets = nil;
+    [NXT9SearchEngine extractT9ForName:@"John Smith" initials:&enInit full:&enFull offsets:&enOffsets];
+    NX_ASSERT_STR_EQ(enInit, @"57", "English T9 initials for John Smith is 57");
+    NX_ASSERT_STR_EQ(enFull, @"564676484", "English T9 full for John Smith is 564676484");
+
+    // Russian (Cyrillic) T9: "Иван Петров" -> И(4)в(2)а(2)н(5) П(5)е(3)т(6)р(6)о(5)в(2)
+    NSString *ruInit = nil, *ruFull = nil;
+    NSArray<NSNumber *> *ruOffsets = nil;
+    [NXT9SearchEngine extractT9ForName:@"Иван Петров" initials:&ruInit full:&ruFull offsets:&ruOffsets];
+    NX_ASSERT_STR_EQ(ruInit, @"45", "Russian T9 initials for Иван Петров is 45");
+    NX_ASSERT_STR_EQ(ruFull, @"4225536652", "Russian T9 full for Иван Петров is 4225536652");
+
     // Number range mapping across formatted spaces
     NSRange r = [NXT9SearchEngine rangeInFormattedAddress:@"+86 138 0013 8000"
                                       forNormalizedDigits:@"8613800138000"

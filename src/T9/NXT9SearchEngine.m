@@ -109,6 +109,20 @@
     if (ch >= 'p' && ch <= 's') return '7';
     if (ch >= 't' && ch <= 'v') return '8';
     if (ch >= 'w' && ch <= 'z') return '9';
+    // Russian (Cyrillic) standard iOS dialpad layout:
+    // 2: АБВГ  3: ДЕЁЖЗ  4: ИЙКЛ  5: МНОП  6: РСТУ  7: ФХЦЧ  8: ШЩЪЫ  9: ЬЭЮЯ
+    if (ch >= 0x0410 && ch <= 0x042F) {
+        ch = (unichar)(ch - 0x0410 + 0x0430);
+    }
+    if (ch == 0x0401 || ch == 0x0451) return '3'; // Ё/ё
+    if (ch >= 0x0430 && ch <= 0x0433) return '2'; // а-г
+    if (ch >= 0x0434 && ch <= 0x0437) return '3'; // д-з
+    if (ch >= 0x0438 && ch <= 0x043B) return '4'; // и-л
+    if (ch >= 0x043C && ch <= 0x043F) return '5'; // м-п
+    if (ch >= 0x0440 && ch <= 0x0443) return '6'; // р-у
+    if (ch >= 0x0444 && ch <= 0x0447) return '7'; // ф-ч
+    if (ch >= 0x0448 && ch <= 0x044B) return '8'; // ш-ы
+    if (ch >= 0x044C && ch <= 0x044F) return '9'; // ь-я
     return 0;
 }
 
@@ -123,15 +137,26 @@
         return;
     }
 
-    // Insert spaces at camelCase boundaries for ASCII words before Latin transform
+    // Insert spaces at camelCase boundaries and map Cyrillic directly to T9 digits
+    // before Latin transform (avoiding Cyrillic->Latin transliteration mismatch)
     NSMutableString *prepared = [NSMutableString stringWithCapacity:name.length * 2];
     unichar prev = 0;
     for (NSUInteger i = 0; i < name.length; i++) {
         unichar ch = [name characterAtIndex:i];
-        if (i > 0 && (ch >= 'A' && ch <= 'Z') && (prev >= 'a' && prev <= 'z')) {
+        BOOL isUpperASCII = (ch >= 'A' && ch <= 'Z');
+        BOOL isLowerASCII = (prev >= 'a' && prev <= 'z');
+        if (i > 0 && isUpperASCII && isLowerASCII) {
             [prepared appendString:@" "];
         }
-        [prepared appendFormat:@"%C", ch];
+        BOOL isCyrillic = ((ch >= 0x0410 && ch <= 0x044F) || ch == 0x0401 || ch == 0x0451);
+        if (isCyrillic) {
+            unichar cyrDigit = [self t9DigitForCharacter:ch];
+            if (cyrDigit != 0) {
+                [prepared appendFormat:@"%C", cyrDigit];
+            }
+        } else {
+            [prepared appendFormat:@"%C", ch];
+        }
         prev = ch;
     }
 
