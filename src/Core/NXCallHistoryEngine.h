@@ -75,4 +75,12 @@ extern NSNotificationName const NXCallHistoryDidChangeNotification;
 
 @end
 
+@interface NXCallHistoryEngine (Import)
+
+/// Imports/upserts records directly into the local archive DB, reloads cache, and broadcasts cross-process change notification.
+- (void)importRecordsIntoArchive:(NSArray<NXCallRecord *> *)records
+                      completion:(nullable void (^)(NSUInteger importedCount, NSString * _Nullable errorMessage))completion;
+
+@end
+
 NS_ASSUME_NONNULL_END

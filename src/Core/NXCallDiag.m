@@ -3,31 +3,11 @@
 #import "NXCallHistoryEngine_Private.h"
 #import "NXT9SearchEngine.h"
 #import <os/lock.h>
-#import <os/log.h>
 #include <notify.h>
 #include <unistd.h>
 
 static os_unfair_lock gHookLock = OS_UNFAIR_LOCK_INIT;
 static NSMutableDictionary<NSString *, NSNumber *> *gHookGroups = nil;
-
-static os_log_t NXCallLogHandle(void) {
-    static os_log_t sLog = nil;
-    static dispatch_once_t once;
-    dispatch_once(&once, ^{
-        sLog = os_log_create("com.starmoor.callsearch", "CallSearch");
-    });
-    return sLog;
-}
-
-void NXCallLog(NSString *fmt, ...) {
-    if (!fmt) return;
-    va_list ap;
-    va_start(ap, fmt);
-    NSString *msg = [[NSString alloc] initWithFormat:fmt arguments:ap];
-    va_end(ap);
-    if (!msg) return;
-    os_log(NXCallLogHandle(), "[CallSearch] %{public}@", msg);
-}
 
 void NXCallDiagRecordHookGroup(NSString *groupName, BOOL active) {
     if (groupName.length == 0) return;

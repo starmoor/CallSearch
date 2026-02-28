@@ -14,6 +14,7 @@ TWEAK_NAME = nxcallsearch nxcallkeep
 nxcallsearch_FILES = \
 	src/Hooks/Tweak.x \
 	src/Hooks/T9Hook.x \
+	src/Core/NXCallCoreUtils.m \
 	src/Core/NXCallRecord.m \
 	src/Core/NXCallUtils.m \
 	src/Core/NXCallDiag.m \
@@ -41,7 +42,10 @@ nxcallkeep_FILES = src/Hooks/CallKeep.x
 nxcallkeep_CFLAGS = -fobjc-arc -Wall
 nxcallkeep_FRAMEWORKS = Foundation
 
+SUBPROJECTS += src/CLI
+
 include $(THEOS_MAKE_PATH)/tweak.mk
+include $(THEOS_MAKE_PATH)/aggregate.mk
 
 before-package::
 	@if [ "$(THEOS_PACKAGE_SCHEME)" = "rootless" ]; then \

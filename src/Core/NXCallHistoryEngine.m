@@ -1,8 +1,9 @@
 #import "NXCallHistoryEngine_Private.h"
-#import "NXCallDiag.h"
 #import <Contacts/Contacts.h>
 #import <dlfcn.h>
+#import <notify.h>
 #import <sys/stat.h>
+#import <unistd.h>
 
 NSString * const kNXCallHistoryDBPath = @"/private/var/mobile/Library/CallHistoryDB/CallHistory.storedata";
 NSString * const kNXCallHistoryWALPath = @"/private/var/mobile/Library/CallHistoryDB/CallHistory.storedata-wal";
@@ -44,15 +45,35 @@ NSNotificationName const NXCallHistoryDidChangeNotification = @"NXCallHistoryDid
         _deletedTombstones = [NSMutableDictionary dictionary];
         atomic_init(&_contactsDirty, false);
         atomic_init(&_searchGeneration, 0);
+        _darwinNotifyToken = NOTIFY_TOKEN_INVALID;
         [[NSNotificationCenter defaultCenter] addObserver:self
                                                  selector:@selector(nx_contactsDidChange)
                                                      name:CNContactStoreDidChangeNotification
                                                    object:nil];
+        __weak typeof(self) weakSelf = self;
+        notify_register_dispatch(NX_HISTORY_CHANGED_DARWIN_NOTE, &_darwinNotifyToken, _engineQueue, ^(int token) {
+            uint64_t senderPid = 0;
+            if (notify_get_state(token, &senderPid) == NOTIFY_STATUS_OK && senderPid == (uint64_t)getpid()) {
+                return;
+            }
+            __strong typeof(weakSelf) strongSelf = weakSelf;
+            if (!strongSelf) return;
+            strongSelf->_lastDBMtime = -1;
+            strongSelf->_lastWALMtime = -1;
+            [strongSelf loadSynchronouslyIfNeededForce:YES];
+            dispatch_async(dispatch_get_main_queue(), ^{
+                [[NSNotificationCenter defaultCenter] postNotificationName:NXCallHistoryDidChangeNotification object:strongSelf];
+            });
+        });
     }
     return self;
 }
 
 - (void)dealloc {
+    if (_darwinNotifyToken != NOTIFY_TOKEN_INVALID) {
+        notify_cancel(_darwinNotifyToken);
+        _darwinNotifyToken = NOTIFY_TOKEN_INVALID;
+    }
     [[NSNotificationCenter defaultCenter] removeObserver:self];
 }
 

@@ -302,6 +302,9 @@ matchesDigitsKey:(nullable NSString *)targetDigitsKey
         self->_lastWALMtime = [NXCallHistoryEngine mtimeForPath:kNXCallHistoryWALPath];
 
         NSUInteger finalDeleted = MAX(memoryRemoved, MAX(sysDeleted, archiveDeleted));
+        if (finalDeleted > 0) {
+            NXPostCallHistoryDarwinChanged();
+        }
         dispatch_async(dispatch_get_main_queue(), ^{
             if (finalDeleted > 0) {
                 [[NSNotificationCenter defaultCenter] postNotificationName:NXCallHistoryDidChangeNotification object:self];
@@ -348,6 +351,9 @@ matchesDigitsKey:(nullable NSString *)targetDigitsKey
         self->_lastWALMtime = [NXCallHistoryEngine mtimeForPath:kNXCallHistoryWALPath];
 
         NSUInteger finalDeleted = MAX(memoryRemoved, archiveDeleted);
+        if (finalDeleted > 0) {
+            NXPostCallHistoryDarwinChanged();
+        }
         dispatch_async(dispatch_get_main_queue(), ^{
             if (finalDeleted > 0) {
                 [[NSNotificationCenter defaultCenter] postNotificationName:NXCallHistoryDidChangeNotification object:self];
@@ -425,6 +431,9 @@ matchesDigitsKey:(nullable NSString *)targetDigitsKey
         self->_lastWALMtime = [NXCallHistoryEngine mtimeForPath:kNXCallHistoryWALPath];
 
         NSUInteger finalDeleted = MAX(memoryRemoved, MAX(sysDeleted, archiveDeleted));
+        if (finalDeleted > 0) {
+            NXPostCallHistoryDarwinChanged();
+        }
         dispatch_async(dispatch_get_main_queue(), ^{
             if (finalDeleted > 0) {
                 [[NSNotificationCenter defaultCenter] postNotificationName:NXCallHistoryDidChangeNotification object:self];

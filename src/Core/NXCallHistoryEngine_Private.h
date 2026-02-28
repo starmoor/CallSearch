@@ -1,5 +1,5 @@
 #import "NXCallHistoryEngine.h"
-#import "NXCallUtils.h"
+#import "NXCallCoreUtils.h"
 #import <os/lock.h>
 #import <sqlite3.h>
 #import <stdatomic.h>
@@ -36,6 +36,7 @@ FOUNDATION_EXPORT NSString * const kNXArchivePrimaryPath;
     NSTimeInterval _lastFallbackLoadTime;
     NSMutableDictionary<NSString *, NSNumber *> *_deletedTombstones;
     atomic_uint_fast64_t _searchGeneration;
+    int _darwinNotifyToken;
 }
 
 @property (atomic, assign, readwrite) NSUInteger totalCount;

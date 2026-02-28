@@ -618,3 +618,99 @@
 }
 
 @end
+
+@implementation NXCallHistoryEngine (Import)
+
+- (void)importRecordsIntoArchive:(NSArray<NXCallRecord *> *)records
+                      completion:(nullable void (^)(NSUInteger importedCount, NSString * _Nullable errorMessage))completion {
+    if (records.count == 0) {
+        if (completion) {
+            dispatch_async(dispatch_get_main_queue(), ^{
+                completion(0, nil);
+            });
+        }
+        return;
+    }
+
+    NSArray<NXCallRecord *> *batch = [records copy];
+    dispatch_async(_engineQueue, ^{
+        sqlite3 *db = [self openArchiveDatabase];
+        if (!db) {
+            if (completion) {
+                dispatch_async(dispatch_get_main_queue(), ^{
+                    completion(0, NXLoc(@"无法打开归档数据库", @"Failed to open archive database"));
+                });
+            }
+            return;
+        }
+
+        NSUInteger affected = 0;
+        NSString *errMsg = nil;
+        if (sqlite3_exec(db, "BEGIN IMMEDIATE;", NULL, NULL, NULL) == SQLITE_OK) {
+            const char *upsertSQL =
+                "INSERT INTO nx_call_archive "
+                "(unique_key, z_pk, unique_id, z_date, duration, address, db_name, direction, is_video, location, service_provider, sim_uuid, sim_label, sim_short_label) "
+                "VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14) "
+                "ON CONFLICT(unique_key) DO UPDATE SET "
+                "  duration = MAX(COALESCE(nx_call_archive.duration, 0), COALESCE(excluded.duration, 0)),"
+                "  db_name = COALESCE(NULLIF(nx_call_archive.db_name, ''), excluded.db_name),"
+                "  location = COALESCE(NULLIF(nx_call_archive.location, ''), excluded.location),"
+                "  sim_uuid = COALESCE(NULLIF(excluded.sim_uuid, ''), nx_call_archive.sim_uuid),"
+                "  sim_label = COALESCE(NULLIF(excluded.sim_label, ''), nx_call_archive.sim_label),"
+                "  sim_short_label = COALESCE(NULLIF(excluded.sim_short_label, ''), nx_call_archive.sim_short_label);";
+
+            sqlite3_stmt *stmt = NULL;
+            if (sqlite3_prepare_v2(db, upsertSQL, -1, &stmt, NULL) == SQLITE_OK) {
+                for (NXCallRecord *rec in batch) {
+                    double zdate = rec.date ? rec.date.timeIntervalSinceReferenceDate : 0.0;
+                    NSString *uKey = [rec archiveUniqueKey];
+                    sqlite3_bind_text(stmt, 1, uKey.UTF8String, -1, SQLITE_TRANSIENT);
+                    sqlite3_bind_int64(stmt, 2, rec.pk);
+                    [NXCallHistoryEngine bindOptionalText:rec.uniqueId stmt:stmt index:3];
+                    sqlite3_bind_double(stmt, 4, zdate);
+                    sqlite3_bind_double(stmt, 5, rec.duration);
+                    [NXCallHistoryEngine bindOptionalText:rec.address stmt:stmt index:6];
+                    [NXCallHistoryEngine bindOptionalText:(rec.rawDBName ?: rec.displayName) stmt:stmt index:7];
+                    sqlite3_bind_int(stmt, 8, (int)rec.direction);
+                    sqlite3_bind_int(stmt, 9, rec.isVideo ? 1 : 0);
+                    [NXCallHistoryEngine bindOptionalText:rec.location stmt:stmt index:10];
+                    [NXCallHistoryEngine bindOptionalText:rec.serviceProvider stmt:stmt index:11];
+                    [NXCallHistoryEngine bindOptionalText:rec.simUUID stmt:stmt index:12];
+                    [NXCallHistoryEngine bindOptionalText:rec.simLabel stmt:stmt index:13];
+                    [NXCallHistoryEngine bindOptionalText:rec.simShortLabel stmt:stmt index:14];
+                    if (sqlite3_step(stmt) == SQLITE_DONE) {
+                        affected += (NSUInteger)sqlite3_changes(db);
+                    }
+                    sqlite3_reset(stmt);
+                    sqlite3_clear_bindings(stmt);
+                }
+                sqlite3_finalize(stmt);
+                sqlite3_exec(db, "COMMIT;", NULL, NULL, NULL);
+            } else {
+                errMsg = [NSString stringWithUTF8String:sqlite3_errmsg(db)];
+                sqlite3_exec(db, "ROLLBACK;", NULL, NULL, NULL);
+            }
+        } else {
+            errMsg = [NSString stringWithUTF8String:sqlite3_errmsg(db)];
+        }
+        sqlite3_close(db);
+
+        if (affected > 0) {
+            self->_lastDBMtime = -1;
+            self->_lastWALMtime = -1;
+            [self loadSynchronouslyIfNeededForce:YES];
+            NXPostCallHistoryDarwinChanged();
+        }
+
+        dispatch_async(dispatch_get_main_queue(), ^{
+            if (affected > 0) {
+                [[NSNotificationCenter defaultCenter] postNotificationName:NXCallHistoryDidChangeNotification object:self];
+            }
+            if (completion) {
+                completion(affected, errMsg);
+            }
+        });
+    });
+}
+
+@end
