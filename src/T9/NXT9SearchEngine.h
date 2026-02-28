@@ -17,6 +17,9 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, copy) NSString *t9Initials;
 @property (nonatomic, copy) NSString *t9Full;
 @property (nonatomic, copy) NSArray<NSNumber *> *syllableOffsets;
+@property (nonatomic, copy, nullable) NSString *altT9Initials;
+@property (nonatomic, copy, nullable) NSString *altT9Full;
+@property (nonatomic, copy, nullable) NSArray<NSNumber *> *altSyllableOffsets;
 
 @end
 

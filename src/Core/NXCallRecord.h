@@ -22,6 +22,7 @@ typedef NS_ENUM(NSInteger, NXCallSearchScope) {
 @property (nonatomic, copy, nullable) NSString *address;
 @property (nonatomic, copy) NSString *normalizedDigits;
 @property (nonatomic, copy) NSString *displayName;
+@property (nonatomic, copy, nullable) NSString *rawDBName;
 @property (nonatomic, copy, nullable) NSString *contactIdentifier;
 @property (nonatomic, copy, nullable) NSString *organization;
 @property (nonatomic, copy, nullable) NSString *nickname;
@@ -59,6 +60,7 @@ typedef NS_ENUM(NSInteger, NXCallSearchScope) {
 + (nullable NSURL *)smsURLForAddress:(nullable NSString *)address;
 - (void)ensureSearchIndex;
 - (void)buildSearchIndex;
+- (BOOL)copySearchIndexIfUnchangedFromRecord:(NXCallRecord *)other;
 
 @end
 

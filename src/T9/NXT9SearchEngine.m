@@ -79,6 +79,22 @@
 
 #pragma mark - T9 Conversion Helpers
 
++ (NSDictionary<NSString *, NSString *> *)polyphonicSurnameMap {
+    static NSDictionary<NSString *, NSString *> *map = nil;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        map = @{
+            @"曾": @"zeng", @"单": @"shan", @"解": @"xie", @"仇": @"qiu",
+            @"区": @"ou", @"查": @"zha", @"重": @"chong", @"乐": @"yue",
+            @"柏": @"bo", @"盖": @"ge", @"朴": @"piao", @"翟": @"zhai",
+            @"缪": @"miao", @"冼": @"xian", @"祭": @"zhai", @"繁": @"po",
+            @"秘": @"bi", @"折": @"she", @"尉": @"yu", @"覃": @"qin",
+            @"种": @"chong", @"任": @"ren", @"华": @"hua", @"曲": @"qu"
+        };
+    });
+    return map;
+}
+
 + (unichar)t9DigitForCharacter:(unichar)ch {
     if (ch >= '0' && ch <= '9') {
         return ch;
@@ -222,27 +238,25 @@
 
 - (void)startRebuildLocked {
     _isBuilding = YES;
-    [[NXCallHistoryEngine sharedEngine] fetchAllRecordsWithCompletion:^(NSArray<NXCallRecord *> *records) {
-        dispatch_async(self->_t9Queue, ^{
-            NSArray<NXT9Candidate *> *built = [self buildCandidatesFromCallRecords:records];
-            self->_candidates = built;
-            self->_lastBuildTimestamp = [NSDate timeIntervalSinceReferenceDate];
-            self->_lastBuiltCallCount = records.count;
-            atomic_store_explicit(&self->_diagCandidateCount, (uint64_t)built.count, memory_order_relaxed);
-            atomic_store_explicit(&self->_diagLoaded, true, memory_order_relaxed);
-            self->_isBuilding = NO;
-            NXCallLog(@"T9 index built: candidates=%lu fromRecords=%lu", (unsigned long)built.count, (unsigned long)records.count);
+    [[NXCallHistoryEngine sharedEngine] fetchAllRecordsOnQueue:_t9Queue completion:^(NSArray<NXCallRecord *> *records) {
+        NSArray<NXT9Candidate *> *built = [self buildCandidatesFromCallRecords:records];
+        self->_candidates = built;
+        self->_lastBuildTimestamp = [NSDate timeIntervalSinceReferenceDate];
+        self->_lastBuiltCallCount = records.count;
+        atomic_store_explicit(&self->_diagCandidateCount, (uint64_t)built.count, memory_order_relaxed);
+        atomic_store_explicit(&self->_diagLoaded, true, memory_order_relaxed);
+        self->_isBuilding = NO;
+        NXCallLog(@"T9 index built: candidates=%lu fromRecords=%lu", (unsigned long)built.count, (unsigned long)records.count);
 
-            NSString *pendingQ = self->_pendingQuery;
-            void (^pendingBlock)(NSArray<NXT9SearchResult *> *) = self->_pendingCompletion;
-            self->_pendingQuery = nil;
-            self->_pendingCompletion = nil;
+        NSString *pendingQ = self->_pendingQuery;
+        void (^pendingBlock)(NSArray<NXT9SearchResult *> *) = self->_pendingCompletion;
+        self->_pendingQuery = nil;
+        self->_pendingCompletion = nil;
 
-            if (pendingQ && pendingBlock) {
-                uint64_t gen = atomic_load_explicit(&self->_generation, memory_order_relaxed);
-                [self executeSearchLockedWithDigits:pendingQ generation:gen completion:pendingBlock];
-            }
-        });
+        if (pendingQ && pendingBlock) {
+            uint64_t gen = atomic_load_explicit(&self->_generation, memory_order_relaxed);
+            [self executeSearchLockedWithDigits:pendingQ generation:gen completion:pendingBlock];
+        }
     }];
 }
 
@@ -310,6 +324,28 @@
             NSArray<NSNumber *> *offsets = nil;
             [NXT9SearchEngine extractT9ForName:fullName initials:&t9Init full:&t9Full offsets:&offsets];
 
+            NSString *altInit = nil;
+            NSString *altFull = nil;
+            NSArray<NSNumber *> *altOffsets = nil;
+            if (fullName.length > 0) {
+                NSRange firstCharRange = [fullName rangeOfComposedCharacterSequenceAtIndex:0];
+                NSString *firstChar = [fullName substringWithRange:firstCharRange];
+                NSString *surnamePinyin = [NXT9SearchEngine polyphonicSurnameMap][firstChar];
+                if (surnamePinyin.length > 0) {
+                    NSString *rest = [fullName substringFromIndex:NSMaxRange(firstCharRange)];
+                    NSString *altName = [NSString stringWithFormat:@"%@ %@", surnamePinyin, rest];
+                    NSString *tmpInit = nil;
+                    NSString *tmpFull = nil;
+                    NSArray<NSNumber *> *tmpOffsets = nil;
+                    [NXT9SearchEngine extractT9ForName:altName initials:&tmpInit full:&tmpFull offsets:&tmpOffsets];
+                    if (![tmpFull isEqualToString:t9Full] || ![tmpInit isEqualToString:t9Init]) {
+                        altInit = tmpInit;
+                        altFull = tmpFull;
+                        altOffsets = tmpOffsets;
+                    }
+                }
+            }
+
             for (CNLabeledValue<CNPhoneNumber *> *labeled in contact.phoneNumbers) {
                 NSString *rawAddr = labeled.value.stringValue;
                 NSString *digits = [NXCallRecord normalizeDigits:rawAddr];
@@ -342,6 +378,9 @@
                 cand.t9Initials = t9Init ?: @"";
                 cand.t9Full = t9Full ?: @"";
                 cand.syllableOffsets = offsets ?: @[];
+                cand.altT9Initials = altInit;
+                cand.altT9Full = altFull;
+                cand.altSyllableOffsets = altOffsets;
 
                 NSMutableArray<NSString *> *subParts = [NSMutableArray array];
                 NSString *labelStr = labeled.label.length > 0 ? [CNLabeledValue localizedStringForLabel:labeled.label] : nil;
@@ -389,12 +428,48 @@
 
 #pragma mark - Search
 
++ (NSInteger)pinyinScoreForDigits:(NSString *)digits
+                          initials:(nullable NSString *)initials
+                              full:(nullable NSString *)full
+                           offsets:(nullable NSArray<NSNumber *> *)offsets {
+    if (initials.length == 0) return 0;
+    if ([initials isEqualToString:digits]) {
+        return 1200;
+    }
+    if ([initials hasPrefix:digits]) {
+        return 1050;
+    }
+    if (full.length >= digits.length) {
+        for (NSNumber *offsetNum in offsets) {
+            NSUInteger off = offsetNum.unsignedIntegerValue;
+            if (off + digits.length <= full.length) {
+                NSRange r = [full rangeOfString:digits
+                                        options:0
+                                          range:NSMakeRange(off, full.length - off)];
+                if (r.location == off) {
+                    return (off == 0) ? 980 : 900;
+                }
+            }
+        }
+    }
+    if (digits.length >= 2 && [initials containsString:digits]) {
+        return 860;
+    }
+    return 0;
+}
+
 - (void)searchWithDigits:(nullable NSString *)rawInput
               completion:(void (^)(NSArray<NXT9SearchResult *> *results))completion {
     NSString *digits = [NXCallRecord normalizeDigits:rawInput];
     uint64_t gen = atomic_fetch_add_explicit(&_generation, 1, memory_order_relaxed) + 1;
 
     if (digits.length == 0) {
+        dispatch_async(_t9Queue, ^{
+            if (atomic_load_explicit(&self->_generation, memory_order_relaxed) == gen) {
+                self->_pendingQuery = nil;
+                self->_pendingCompletion = nil;
+            }
+        });
         if (completion) {
             dispatch_async(dispatch_get_main_queue(), ^{
                 if (atomic_load_explicit(&self->_generation, memory_order_relaxed) == gen) {
@@ -441,28 +516,17 @@
             return;
         }
 
-        NSInteger pinyinScore = 0;
-        if (cand.t9Initials.length > 0) {
-            if ([cand.t9Initials isEqualToString:digits]) {
-                pinyinScore = 1200;
-            } else if ([cand.t9Initials hasPrefix:digits]) {
-                pinyinScore = 1050;
-            } else if (cand.t9Full.length >= digits.length) {
-                for (NSNumber *offsetNum in cand.syllableOffsets) {
-                    NSUInteger off = offsetNum.unsignedIntegerValue;
-                    if (off + digits.length <= cand.t9Full.length) {
-                        NSRange r = [cand.t9Full rangeOfString:digits
-                                                        options:0
-                                                          range:NSMakeRange(off, cand.t9Full.length - off)];
-                        if (r.location == off) {
-                            pinyinScore = (off == 0) ? 980 : 900;
-                            break;
-                        }
-                    }
-                }
-            }
-            if (pinyinScore == 0 && digits.length >= 2 && [cand.t9Initials containsString:digits]) {
-                pinyinScore = 860;
+        NSInteger pinyinScore = [NXT9SearchEngine pinyinScoreForDigits:digits
+                                                              initials:cand.t9Initials
+                                                                  full:cand.t9Full
+                                                               offsets:cand.syllableOffsets];
+        if (cand.altT9Initials.length > 0) {
+            NSInteger altScore = [NXT9SearchEngine pinyinScoreForDigits:digits
+                                                               initials:cand.altT9Initials
+                                                                   full:cand.altT9Full
+                                                                offsets:cand.altSyllableOffsets];
+            if (altScore > pinyinScore) {
+                pinyinScore = altScore;
             }
         }
 

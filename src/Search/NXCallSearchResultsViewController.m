@@ -47,6 +47,15 @@ typedef NS_ENUM(NSInteger, NXCallDateFilter) {
 
 @end
 
+static CNContactStore *NXSharedSearchContactStore(void) {
+    static CNContactStore *store = nil;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        store = [[CNContactStore alloc] init];
+    });
+    return store;
+}
+
 @implementation NXCallSearchResultsViewController
 
 static NSString * const kCellIdentifier = @"NXCallResultCell";
@@ -422,11 +431,13 @@ static NSString * const kCellIdentifier = @"NXCallResultCell";
 
     __weak typeof(self) weakSelf = self;
     [[NXCallHistoryEngine sharedEngine] deleteRecords:toDelete
-                                           completion:^(__unused NSUInteger deletedCount, NSString * _Nullable errorMessage) {
+                                           completion:^(NSUInteger deletedCount, NSString * _Nullable errorMessage) {
         __strong typeof(weakSelf) strongSelf = weakSelf;
         if (!strongSelf) return;
         [strongSelf setEditing:NO animated:YES];
-        [strongSelf triggerSearch];
+        if (deletedCount == 0) {
+            [strongSelf triggerSearch];
+        }
         if (errorMessage.length > 0) {
             UIAlertController *errAlert = [UIAlertController alertControllerWithTitle:NXLoc(@"部分删除失败", @"Partial Delete Failed")
                                                                               message:errorMessage
@@ -707,18 +718,33 @@ static NSString * const kCellIdentifier = @"NXCallResultCell";
 }
 
 - (void)openNativeDetailForRecord:(NXCallRecord *)rec {
-    if (!rec) return;
+    if (!rec || self.presentedViewController != nil) return;
     [self.searchField resignFirstResponder];
 
-    CNContactStore *store = [[CNContactStore alloc] init];
-    CNContact *contact = nil;
+    CNContactStore *store = NXSharedSearchContactStore();
     if (rec.contactIdentifier.length > 0 &&
         [CNContactStore authorizationStatusForEntityType:CNEntityTypeContacts] == CNAuthorizationStatusAuthorized) {
-        NSError *error = nil;
-        NSArray<id<CNKeyDescriptor>> *keys = @[[CNContactViewController descriptorForRequiredKeys]];
-        contact = [store unifiedContactWithIdentifier:rec.contactIdentifier keysToFetch:keys error:&error];
+        NSString *contactId = [rec.contactIdentifier copy];
+        __weak typeof(self) weakSelf = self;
+        dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+            NSError *error = nil;
+            NSArray<id<CNKeyDescriptor>> *keys = @[[CNContactViewController descriptorForRequiredKeys]];
+            CNContact *contact = [store unifiedContactWithIdentifier:contactId keysToFetch:keys error:&error];
+            dispatch_async(dispatch_get_main_queue(), ^{
+                __strong typeof(weakSelf) strongSelf = weakSelf;
+                if (!strongSelf || strongSelf.presentedViewController != nil) return;
+                [strongSelf nx_presentNativeDetailForRecord:rec contact:contact store:store];
+            });
+        });
+        return;
     }
 
+    [self nx_presentNativeDetailForRecord:rec contact:nil store:store];
+}
+
+- (void)nx_presentNativeDetailForRecord:(NXCallRecord *)rec
+                                contact:(nullable CNContact *)contact
+                                  store:(CNContactStore *)store {
     CNContactViewController *cvc = nil;
     if (contact) {
         cvc = [CNContactViewController viewControllerForContact:contact];
@@ -743,10 +769,6 @@ static NSString * const kCellIdentifier = @"NXCallResultCell";
 
     if ([cvc respondsToSelector:@selector(setContactHeaderViewController:)]) {
         NXContactCallHeaderViewController *headerVC = [[NXContactCallHeaderViewController alloc] initWithSeedRecord:rec];
-        __weak typeof(self) weakSelf = self;
-        headerVC.onHistoryChanged = ^{
-            [weakSelf triggerSearch];
-        };
         cvc.contactHeaderViewController = headerVC;
     }
 
@@ -765,12 +787,9 @@ static NSString * const kCellIdentifier = @"NXCallResultCell";
 
 - (void)confirmDeleteAllRecordsForRecord:(NXCallRecord *)rec {
     if (rec.address.length == 0) return;
-    __weak typeof(self) weakSelf = self;
     [NXCallActionPresenter presentDeleteConfirmationFromViewController:self
                                                                address:rec.address
-                                                             onDeleted:^(__unused NSUInteger deletedCount) {
-        [weakSelf triggerSearch];
-    }];
+                                                             onDeleted:nil];
 }
 
 - (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {

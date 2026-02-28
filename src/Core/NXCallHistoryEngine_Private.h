@@ -32,6 +32,8 @@ FOUNDATION_EXPORT NSString * const kNXArchivePrimaryPath;
     NSArray<NXSIMIdentity *> *_activeSIMList;
     double _lastDBMtime;
     double _lastWALMtime;
+    NSTimeInterval _lastFallbackLoadTime;
+    NSMutableDictionary<NSString *, NSNumber *> *_deletedTombstones;
     atomic_uint_fast64_t _searchGeneration;
 }
 
@@ -50,6 +52,7 @@ FOUNDATION_EXPORT NSString * const kNXArchivePrimaryPath;
 - (nullable NXContactInfo *)resolveContactForAddress:(nullable NSString *)address normalizedDigits:(NSString *)digits;
 - (void)applySIMInfoToRecord:(NXCallRecord *)rec;
 - (void)loadSynchronouslyIfNeededForce:(BOOL)force;
+- (void)recordDeletedTombstones:(NSSet<NSString *> *)keys;
 
 @end
 

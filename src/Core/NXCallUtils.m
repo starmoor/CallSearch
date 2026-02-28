@@ -65,9 +65,10 @@ NSString *NXFormatRelativeCallDate(NSDate * _Nullable date, BOOL compact) {
                 targetTM.tm_hour, targetTM.tm_min];
     }
 
-    time_t yesterdayTs = nowTs - 86400;
-    struct tm yestTM;
-    if (localtime_r(&yesterdayTs, &yestTM) != NULL &&
+    struct tm yestTM = nowTM;
+    yestTM.tm_mday -= 1;
+    yestTM.tm_isdst = -1;
+    if (mktime(&yestTM) != (time_t)-1 &&
         targetTM.tm_year == yestTM.tm_year && targetTM.tm_yday == yestTM.tm_yday) {
         return [NSString stringWithFormat:NXLoc(@"昨天 %02d:%02d", @"Yesterday %02d:%02d"),
                 targetTM.tm_hour, targetTM.tm_min];

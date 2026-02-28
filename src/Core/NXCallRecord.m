@@ -376,6 +376,36 @@
     }
 }
 
+static BOOL NXOptionalStringsEqual(NSString * _Nullable a, NSString * _Nullable b) {
+    if (a == b) return YES;
+    if (!a || !b) return NO;
+    return [a isEqualToString:b];
+}
+
+- (BOOL)copySearchIndexIfUnchangedFromRecord:(NXCallRecord *)other {
+    if (!other || !other.searchIndexBuilt) return NO;
+    if (!NXOptionalStringsEqual(self.displayName, other.displayName)) return NO;
+    if (!NXOptionalStringsEqual(self.address, other.address)) return NO;
+    if (!NXOptionalStringsEqual(self.nickname, other.nickname)) return NO;
+    if (!NXOptionalStringsEqual(self.organization, other.organization)) return NO;
+    if (!NXOptionalStringsEqual(self.location, other.location)) return NO;
+    if (!NXOptionalStringsEqual(self.simLabel, other.simLabel)) return NO;
+    if (!NXOptionalStringsEqual(self.simShortLabel, other.simShortLabel)) return NO;
+    if (!NXOptionalStringsEqual(self.serviceProvider, other.serviceProvider)) return NO;
+    if (self.isVideo != other.isVideo) return NO;
+    if ((self.date == nil) != (other.date == nil)) return NO;
+    if (self.date && fabs(self.date.timeIntervalSinceReferenceDate - other.date.timeIntervalSinceReferenceDate) > 0.5) {
+        return NO;
+    }
+
+    self.searchableText = other.searchableText;
+    self.pinyinFull = other.pinyinFull;
+    self.pinyinInitials = other.pinyinInitials;
+    self.dateSearchText = other.dateSearchText;
+    self.searchIndexBuilt = YES;
+    return YES;
+}
+
 - (void)buildSearchIndex {
     if (!self.normalizedDigits) {
         self.normalizedDigits = [NXCallRecord normalizeDigits:self.address];

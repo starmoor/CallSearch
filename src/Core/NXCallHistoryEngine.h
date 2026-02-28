@@ -54,6 +54,8 @@ extern NSNotificationName const NXCallHistoryDidChangeNotification;
                    completion:(void (^)(NSArray<NXCallRecord *> *records, NXCallPeerStats *stats))completion;
 
 - (void)fetchAllRecordsWithCompletion:(void (^)(NSArray<NXCallRecord *> *records))completion;
+- (void)fetchAllRecordsOnQueue:(nullable dispatch_queue_t)queue
+                    completion:(void (^)(NSArray<NXCallRecord *> *records))completion;
 
 @end
 

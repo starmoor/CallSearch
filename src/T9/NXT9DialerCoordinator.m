@@ -18,9 +18,17 @@
 - (UITextField *)numberTextField;
 @end
 
+@interface NXT9WeakControllerBox : NSObject
+@property (nonatomic, weak, nullable) UIViewController *controller;
+@end
+
+@implementation NXT9WeakControllerBox
+@end
+
 static const void *kNXT9OverlayKey = &kNXT9OverlayKey;
 static const void *kNXT9LastDigitsKey = &kNXT9LastDigitsKey;
 static const void *kNXT9ObserverKey = &kNXT9ObserverKey;
+static const void *kNXT9CachedDialerKey = &kNXT9CachedDialerKey;
 
 static NSString *NXReadDialerDigits(UIViewController *dc) {
     if (!dc || ![dc respondsToSelector:@selector(dialerView)]) return @"";
@@ -56,12 +64,21 @@ static void NXRegisterDialerActiveObserverIfNeeded(UIViewController *dc) {
 @implementation NXT9DialerCoordinator
 
 + (nullable UIViewController *)dialerControllerForView:(nullable UIView *)view {
+    if (!view) return nil;
+    NXT9WeakControllerBox *cached = objc_getAssociatedObject(view, kNXT9CachedDialerKey);
+    if (cached.controller) {
+        return cached.controller;
+    }
     Class dialerCls = objc_getClass("DialerController");
     if (!dialerCls) return nil;
     UIResponder *cursor = view;
     while (cursor) {
         if ([cursor isKindOfClass:dialerCls]) {
-            return (UIViewController *)cursor;
+            UIViewController *dc = (UIViewController *)cursor;
+            NXT9WeakControllerBox *box = [[NXT9WeakControllerBox alloc] init];
+            box.controller = dc;
+            objc_setAssociatedObject(view, kNXT9CachedDialerKey, box, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+            return dc;
         }
         cursor = cursor.nextResponder;
     }

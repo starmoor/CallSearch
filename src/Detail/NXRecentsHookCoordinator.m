@@ -20,6 +20,30 @@ static const void *kNXSearchHeaderKey = &kNXSearchHeaderKey;
 static const void *kNXInlineCardKey = &kNXInlineCardKey;
 static const void *kNXInlineRecordsKey = &kNXInlineRecordsKey;
 static const void *kNXInlineDidDeleteKey = &kNXInlineDidDeleteKey;
+static const void *kNXDetailsDisabledConstraintsKey = &kNXDetailsDisabledConstraintsKey;
+static const void *kNXCardBottomConstraintKey = &kNXCardBottomConstraintKey;
+
+static CNContactStore *NXSharedRecentsContactStore(void) {
+    static CNContactStore *store = nil;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        store = [[CNContactStore alloc] init];
+    });
+    return store;
+}
+
+static void NXSetInlineCardVisible(UIViewController *vc, NXInlineHistoryCardView *card, UIView *detailsView, BOOL showCard) {
+    card.hidden = !showCard;
+    detailsView.hidden = showCard;
+    NSLayoutConstraint *cardBottom = objc_getAssociatedObject(vc, kNXCardBottomConstraintKey);
+    NSArray<NSLayoutConstraint *> *disabled = objc_getAssociatedObject(vc, kNXDetailsDisabledConstraintsKey);
+    if (cardBottom) {
+        cardBottom.active = showCard;
+    }
+    for (NSLayoutConstraint *c in disabled) {
+        c.active = !showCard;
+    }
+}
 
 static IMP gOrigDidDeselectIMP = NULL;
 
@@ -153,7 +177,7 @@ static NXCallRecord *NXSeedRecordFromRecentsHeader(UIViewController *vc) {
     if (foundContact) {
         if (foundContact.identifier.length > 0 &&
             [CNContactStore authorizationStatusForEntityType:CNEntityTypeContacts] == CNAuthorizationStatusAuthorized) {
-            CNContactStore *store = [[CNContactStore alloc] init];
+            CNContactStore *store = NXSharedRecentsContactStore();
             NSArray<id<CNKeyDescriptor>> *keys = @[
                 CNContactIdentifierKey,
                 [CNContactFormatter descriptorForRequiredKeysForStyle:CNContactFormatterStyleFullName],
@@ -285,8 +309,7 @@ static void NXRecentsDidEndMultiSelect(id self, SEL _cmd, UITableView *tableView
 
     NXCallRecord *seed = NXSeedRecordFromRecentsHeader(vc);
     if (seed.contactIdentifier.length == 0 && seed.normalizedDigits.length == 0 && seed.address.length == 0) {
-        card.hidden = YES;
-        detailsView.hidden = NO;
+        NXSetInlineCardVisible(vc, card, detailsView, NO);
         NXSyncEnclosingTableHeight(vc, NO);
         return;
     }
@@ -312,19 +335,16 @@ static void NXRecentsDidEndMultiSelect(id self, SEL _cmd, UITableView *tableView
         if (records.count == 0) {
             BOOL didDelete = [objc_getAssociatedObject(strongVC, kNXInlineDidDeleteKey) boolValue];
             if (didDelete) {
-                strongDetails.hidden = YES;
-                strongCard.hidden = NO;
+                NXSetInlineCardVisible(strongVC, strongCard, strongDetails, YES);
                 [strongCard updateWithRecords:@[] stats:stats];
             } else {
-                strongCard.hidden = YES;
-                strongDetails.hidden = NO;
+                NXSetInlineCardVisible(strongVC, strongCard, strongDetails, NO);
                 NXSyncEnclosingTableHeight(strongVC, NO);
             }
             return;
         }
 
-        strongDetails.hidden = YES;
-        strongCard.hidden = NO;
+        NXSetInlineCardVisible(strongVC, strongCard, strongDetails, YES);
         NXUpdateCardEmbeddedAppearance(strongVC, strongCard);
         [strongCard updateWithRecords:records stats:stats];
     }];
@@ -381,8 +401,11 @@ static void NXRecentsDidEndMultiSelect(id self, SEL _cmd, UITableView *tableView
         } else {
             [stack addArrangedSubview:card];
         }
+        objc_setAssociatedObject(vc, kNXDetailsDisabledConstraintsKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        objc_setAssociatedObject(vc, kNXCardBottomConstraintKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         detailsView.hidden = YES;
     } else if (container) {
+        NSMutableArray<NSLayoutConstraint *> *disabledConstraints = [NSMutableArray array];
         NSArray<UIView *> *constraintOwners = (container == vc.view) ? @[vc.view] : @[container, vc.view];
         for (UIView *owner in constraintOwners) {
             for (NSLayoutConstraint *c in owner.constraints) {
@@ -393,25 +416,28 @@ static void NXRecentsDidEndMultiSelect(id self, SEL _cmd, UITableView *tableView
                     id other = (c.firstItem == detailsView) ? c.secondItem : c.firstItem;
                     if (other == container || other == vc.view || other == vc.view.safeAreaLayoutGuide || other == container.safeAreaLayoutGuide) {
                         c.active = NO;
+                        [disabledConstraints addObject:c];
                     }
                 }
             }
         }
 
         [container addSubview:card];
+        NSLayoutConstraint *cardBottom = [card.bottomAnchor constraintEqualToAnchor:container.bottomAnchor];
         [NSLayoutConstraint activateConstraints:@[
             [card.topAnchor constraintEqualToAnchor:detailsView.topAnchor],
             [card.leadingAnchor constraintEqualToAnchor:detailsView.leadingAnchor],
             [card.trailingAnchor constraintEqualToAnchor:detailsView.trailingAnchor],
-            [card.bottomAnchor constraintEqualToAnchor:container.bottomAnchor]
+            cardBottom
         ]];
+        objc_setAssociatedObject(vc, kNXDetailsDisabledConstraintsKey, [disabledConstraints copy], OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        objc_setAssociatedObject(vc, kNXCardBottomConstraintKey, cardBottom, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         detailsView.hidden = YES;
     } else {
         return;
     }
 
     objc_setAssociatedObject(vc, kNXInlineCardKey, card, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-    [self refreshInlineHistoryCard:vc];
 }
 
 + (void)syncInlineCardAppearanceAndHeight:(nullable UIViewController *)vc {
@@ -427,7 +453,13 @@ static void NXRecentsDidEndMultiSelect(id self, SEL _cmd, UITableView *tableView
     if (!cls) return;
 
     SEL deselectSel = @selector(tableView:didDeselectRowAtIndexPath:);
-    if (!class_addMethod(cls, deselectSel, (IMP)NXRecentsDidDeselectRow, "v@:@@")) {
+    if (class_addMethod(cls, deselectSel, (IMP)NXRecentsDidDeselectRow, "v@:@@")) {
+        Class superCls = class_getSuperclass(cls);
+        Method superDeselect = superCls ? class_getInstanceMethod(superCls, deselectSel) : NULL;
+        if (superDeselect) {
+            gOrigDidDeselectIMP = method_getImplementation(superDeselect);
+        }
+    } else {
         Method origDeselect = class_getInstanceMethod(cls, deselectSel);
         if (origDeselect) {
             gOrigDidDeselectIMP = method_setImplementation(origDeselect, (IMP)NXRecentsDidDeselectRow);

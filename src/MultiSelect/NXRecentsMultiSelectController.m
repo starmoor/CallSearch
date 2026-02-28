@@ -18,6 +18,8 @@ static CGFloat const kToolbarHeight = 49.0;
     UISelectionFeedbackGenerator *_feedback;
     BOOL _dragSelectingMode;
     NSIndexPath *_lastDraggedIndexPath;
+    NSMutableSet<NSIndexPath *> *_dragSelectedSet;
+    NSUInteger _dragTotalRows;
 
     UIView *_bottomBarContainer;
     UIToolbar *_toolbar;
@@ -273,9 +275,11 @@ static CGFloat const kToolbarHeight = 49.0;
 
 - (void)updateToolbarState {
     UITableView *tv = _tableView;
-    NSUInteger selectedCount = tv.indexPathsForSelectedRows.count;
-    NSUInteger totalRows = [self totalSelectableRowCount];
+    [self updateToolbarStateWithSelectedCount:tv.indexPathsForSelectedRows.count
+                                    totalRows:[self totalSelectableRowCount]];
+}
 
+- (void)updateToolbarStateWithSelectedCount:(NSUInteger)selectedCount totalRows:(NSUInteger)totalRows {
     _deleteItem.enabled = (selectedCount > 0);
     _deleteItem.title = selectedCount > 0
         ? [NSString stringWithFormat:NXLoc(@"删除 (%lu)", @"Delete (%lu)"), (unsigned long)selectedCount]
@@ -473,12 +477,16 @@ static CGFloat const kToolbarHeight = 49.0;
     UITableView *tv = _tableView;
     if (!tv || !indexPath) return;
 
-    BOOL isSelected = [[tv indexPathsForSelectedRows] containsObject:indexPath];
+    BOOL isSelected = _dragSelectedSet
+        ? [_dragSelectedSet containsObject:indexPath]
+        : [[tv indexPathsForSelectedRows] containsObject:indexPath];
     if (select && !isSelected) {
         [tv selectRowAtIndexPath:indexPath animated:NO scrollPosition:UITableViewScrollPositionNone];
+        [_dragSelectedSet addObject:indexPath];
         [_feedback selectionChanged];
     } else if (!select && isSelected) {
         [tv deselectRowAtIndexPath:indexPath animated:NO];
+        [_dragSelectedSet removeObject:indexPath];
         [_feedback selectionChanged];
     }
 }
@@ -495,11 +503,13 @@ static CGFloat const kToolbarHeight = 49.0;
             if (!currentIP) return;
             _feedback = [[UISelectionFeedbackGenerator alloc] init];
             [_feedback prepare];
-            BOOL alreadySelected = [[tv indexPathsForSelectedRows] containsObject:currentIP];
+            _dragSelectedSet = [NSMutableSet setWithArray:[tv indexPathsForSelectedRows] ?: @[]];
+            _dragTotalRows = [self totalSelectableRowCount];
+            BOOL alreadySelected = [_dragSelectedSet containsObject:currentIP];
             _dragSelectingMode = !alreadySelected;
             _lastDraggedIndexPath = currentIP;
             [self applySelection:_dragSelectingMode forIndexPath:currentIP];
-            [self updateToolbarState];
+            [self updateToolbarStateWithSelectedCount:_dragSelectedSet.count totalRows:_dragTotalRows];
             break;
         }
         case UIGestureRecognizerStateChanged: {
@@ -520,12 +530,18 @@ static CGFloat const kToolbarHeight = 49.0;
                 }
                 _lastDraggedIndexPath = currentIP;
             }
-            [self updateToolbarState];
+            if (_dragSelectedSet) {
+                [self updateToolbarStateWithSelectedCount:_dragSelectedSet.count totalRows:_dragTotalRows];
+            } else {
+                [self updateToolbarState];
+            }
             break;
         }
         case UIGestureRecognizerStateEnded:
         case UIGestureRecognizerStateCancelled:
         case UIGestureRecognizerStateFailed: {
+            _dragSelectedSet = nil;
+            _dragTotalRows = 0;
             _lastDraggedIndexPath = nil;
             _feedback = nil;
             [self updateToolbarState];

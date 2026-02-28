@@ -39,6 +39,8 @@ NSNotificationName const NXCallHistoryDidChangeNotification = @"NXCallHistoryDid
         _dataSourceDescription = NXLoc(@"未加载", @"Not loaded");
         _lastDBMtime = -1;
         _lastWALMtime = -1;
+        _lastFallbackLoadTime = 0;
+        _deletedTombstones = [NSMutableDictionary dictionary];
         atomic_init(&_contactsDirty, false);
         atomic_init(&_searchGeneration, 0);
         [[NSNotificationCenter defaultCenter] addObserver:self
@@ -333,6 +335,64 @@ NSNotificationName const NXCallHistoryDidChangeNotification = @"NXCallHistoryDid
     self.hasMultipleSIMs = (_activeSIMList.count >= 2 || all.count >= 2 || recordDistinctUUIDs.count >= 2);
 }
 
+#pragma mark - Deletion Tombstones & Index Reuse
+
+- (void)recordDeletedTombstones:(NSSet<NSString *> *)keys {
+    if (keys.count == 0) return;
+    NSTimeInterval expiry = [NSDate timeIntervalSinceReferenceDate] + 30.0;
+    NSNumber *expiryNum = @(expiry);
+    for (NSString *key in keys) {
+        if (key.length > 0) {
+            _deletedTombstones[key] = expiryNum;
+        }
+    }
+}
+
+- (void)pruneExpiredTombstones {
+    if (_deletedTombstones.count == 0) return;
+    NSTimeInterval now = [NSDate timeIntervalSinceReferenceDate];
+    NSMutableArray<NSString *> *expired = nil;
+    for (NSString *key in _deletedTombstones) {
+        if (_deletedTombstones[key].doubleValue <= now) {
+            if (!expired) expired = [NSMutableArray array];
+            [expired addObject:key];
+        }
+    }
+    if (expired.count > 0) {
+        [_deletedTombstones removeObjectsForKeys:expired];
+    }
+}
+
+- (nullable NSArray<NXCallRecord *> *)filterTombstonedRecords:(nullable NSArray<NXCallRecord *> *)records {
+    [self pruneExpiredTombstones];
+    if (_deletedTombstones.count == 0 || records.count == 0) {
+        return records;
+    }
+    NSMutableArray<NXCallRecord *> *filtered = [NSMutableArray arrayWithCapacity:records.count];
+    for (NXCallRecord *rec in records) {
+        if ((rec.uniqueId.length > 0 && _deletedTombstones[rec.uniqueId] != nil) ||
+            _deletedTombstones[[rec archiveUniqueKey]] != nil) {
+            continue;
+        }
+        [filtered addObject:rec];
+    }
+    return filtered;
+}
+
+- (void)preserveSearchIndexesFrom:(NSArray<NXCallRecord *> *)oldRecords into:(NSArray<NXCallRecord *> *)newRecords {
+    if (oldRecords.count == 0 || newRecords.count == 0) return;
+    NSMutableDictionary<NSString *, NXCallRecord *> *oldMap = [NSMutableDictionary dictionaryWithCapacity:oldRecords.count];
+    for (NXCallRecord *rec in oldRecords) {
+        oldMap[[rec archiveUniqueKey]] = rec;
+    }
+    for (NXCallRecord *rec in newRecords) {
+        NXCallRecord *old = oldMap[[rec archiveUniqueKey]];
+        if (old) {
+            [rec copySearchIndexIfUnchangedFromRecord:old];
+        }
+    }
+}
+
 #pragma mark - Public Reload & Search
 
 - (void)reloadIfNeededWithCompletion:(nullable void (^)(NSUInteger, NSString * _Nullable))completion {
@@ -359,12 +419,20 @@ NSNotificationName const NXCallHistoryDidChangeNotification = @"NXCallHistoryDid
 - (void)loadSynchronouslyIfNeededForce:(BOOL)force {
     double dbMtime = [NXCallHistoryEngine mtimeForPath:kNXCallHistoryDBPath];
     double walMtime = [NXCallHistoryEngine mtimeForPath:kNXCallHistoryWALPath];
+    BOOL statUnavailable = (dbMtime < 0 && walMtime < 0);
+    NSTimeInterval nowTs = [NSDate timeIntervalSinceReferenceDate];
     BOOL contactsDirty = atomic_exchange_explicit(&_contactsDirty, false, memory_order_relaxed);
 
-    if (!force && !contactsDirty && _records.count > 0 && dbMtime == _lastDBMtime && walMtime == _lastWALMtime) {
-        return;
+    if (!force && !contactsDirty && _records.count > 0) {
+        BOOL cacheValid = statUnavailable
+            ? (_lastFallbackLoadTime > 0 && (nowTs - _lastFallbackLoadTime) < 10.0)
+            : (dbMtime == _lastDBMtime && walMtime == _lastWALMtime);
+        if (cacheValid) {
+            return;
+        }
     }
 
+    NSArray<NXCallRecord *> *previousRecords = _records;
     self.isLoading = YES;
     if (!_contactsLoaded || contactsDirty || force) {
         [self loadContactsIfAuthorized];
@@ -386,13 +454,18 @@ NSNotificationName const NXCallHistoryDidChangeNotification = @"NXCallHistoryDid
         }
     }
 
+    systemRecords = [self filterTombstonedRecords:systemRecords];
     self.systemCount = systemRecords.count;
     NSArray<NXCallRecord *> *archived = [self syncAndLoadArchiveWithSystemRecords:systemRecords];
 
     if (archived != nil && (archived.count > 0 || systemRecords != nil)) {
+        if (!contactsDirty && !force) {
+            [self preserveSearchIndexesFrom:previousRecords into:archived];
+        }
         [self setCachedRecordsSnapshot:archived];
         _lastDBMtime = dbMtime;
         _lastWALMtime = walMtime;
+        _lastFallbackLoadTime = statUnavailable ? nowTs : 0;
         self.archiveEnabled = YES;
         self.totalCount = archived.count;
         self.dataSourceDescription = NXLoc(@"永久归档", @"Archive");
@@ -405,9 +478,13 @@ NSNotificationName const NXCallHistoryDidChangeNotification = @"NXCallHistoryDid
 
     self.archiveEnabled = NO;
     if (systemRecords.count > 0) {
+        if (!contactsDirty && !force) {
+            [self preserveSearchIndexesFrom:previousRecords into:systemRecords];
+        }
         [self setCachedRecordsSnapshot:systemRecords];
         _lastDBMtime = dbMtime;
         _lastWALMtime = walMtime;
+        _lastFallbackLoadTime = statUnavailable ? nowTs : 0;
         self.totalCount = systemRecords.count;
         self.dataSourceDescription = sourceDesc;
         self.lastErrorMessage = nil;
@@ -415,6 +492,7 @@ NSNotificationName const NXCallHistoryDidChangeNotification = @"NXCallHistoryDid
         [self setCachedRecordsSnapshot:@[]];
         _lastDBMtime = dbMtime;
         _lastWALMtime = walMtime;
+        _lastFallbackLoadTime = statUnavailable ? nowTs : 0;
         self.totalCount = 0;
         self.dataSourceDescription = sourceDesc;
         self.lastErrorMessage = nil;
@@ -679,11 +757,16 @@ NSNotificationName const NXCallHistoryDidChangeNotification = @"NXCallHistoryDid
 }
 
 - (void)fetchAllRecordsWithCompletion:(void (^)(NSArray<NXCallRecord *> *records))completion {
+    [self fetchAllRecordsOnQueue:dispatch_get_main_queue() completion:completion];
+}
+
+- (void)fetchAllRecordsOnQueue:(nullable dispatch_queue_t)queue completion:(void (^)(NSArray<NXCallRecord *> *records))completion {
+    dispatch_queue_t callbackQueue = queue ?: dispatch_get_main_queue();
     dispatch_async(_engineQueue, ^{
         [self loadSynchronouslyIfNeededForce:NO];
         NSArray<NXCallRecord *> *snapshot = [self->_records copy] ?: @[];
         if (completion) {
-            dispatch_async(dispatch_get_main_queue(), ^{
+            dispatch_async(callbackQueue, ^{
                 completion(snapshot);
             });
         }

@@ -273,11 +273,14 @@ matchesDigitsKey:(nullable NSString *)targetDigitsKey
                 if (rec.uniqueId.length > 0) {
                     [matchedUniqueIds addObject:rec.uniqueId];
                 }
+                [matchedUniqueIds addObject:[rec archiveUniqueKey]];
                 memoryRemoved += 1;
             } else {
                 [remaining addObject:rec];
             }
         }
+
+        [self recordDeletedTombstones:matchedUniqueIds];
 
         NSString *sysErr = nil;
         NSUInteger sysDeleted = [self deleteSystemCallsMatchingDigitsKey:targetDigitsKey
@@ -323,6 +326,7 @@ matchesDigitsKey:(nullable NSString *)targetDigitsKey
 
     NSSet<NSString *> *idSet = [uniqueIds copy];
     dispatch_async(_engineQueue, ^{
+        [self recordDeletedTombstones:idSet];
         NSUInteger archiveDeleted = [self deleteArchiveRecordsMatchingDigitsKey:nil
                                                                    lowerAddress:nil
                                                                       uniqueIds:idSet];
@@ -388,6 +392,7 @@ matchesDigitsKey:(nullable NSString *)targetDigitsKey
 
     NSSet<NSString *> *idSet = [uniqueKeys copy];
     dispatch_async(_engineQueue, ^{
+        [self recordDeletedTombstones:idSet];
         [self loadSynchronouslyIfNeededForce:NO];
 
         NSString *sysErr = nil;

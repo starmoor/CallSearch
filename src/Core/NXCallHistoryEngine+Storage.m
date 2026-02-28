@@ -251,6 +251,7 @@
         rec.normalizedDigits = [NXCallRecord normalizeDigits:addr];
 
         NSString *dbName = (idxName >= 0) ? [NXCallHistoryEngine stringFromSQLiteStatement:stmt column:idxName] : nil;
+        rec.rawDBName = dbName;
         NXContactInfo *contact = [self resolveContactForAddress:addr normalizedDigits:rec.normalizedDigits];
         if (contact) {
             rec.displayName = contact.displayName;
@@ -353,6 +354,7 @@
         rec.normalizedDigits = [NXCallRecord normalizeDigits:addr];
 
         NSString *dbName = [NXCallHistoryEngine safeValueForObject:call key:@"callerNameForDisplay"];
+        rec.rawDBName = (dbName.length > 0 && ![dbName isEqualToString:addr]) ? dbName : nil;
         NXContactInfo *contact = [self resolveContactForAddress:addr normalizedDigits:rec.normalizedDigits];
         if (contact) {
             rec.displayName = contact.displayName;
@@ -525,7 +527,9 @@
             "WHERE COALESCE(excluded.duration, 0) > COALESCE(nx_call_archive.duration, 0) + 0.01 "
             "   OR ((nx_call_archive.db_name IS NULL OR nx_call_archive.db_name = '') AND excluded.db_name IS NOT NULL AND excluded.db_name != '') "
             "   OR ((nx_call_archive.location IS NULL OR nx_call_archive.location = '') AND excluded.location IS NOT NULL AND excluded.location != '') "
-            "   OR ((nx_call_archive.sim_uuid IS NULL OR nx_call_archive.sim_uuid = '') AND excluded.sim_uuid IS NOT NULL AND excluded.sim_uuid != '');";
+            "   OR ((nx_call_archive.sim_uuid IS NULL OR nx_call_archive.sim_uuid = '') AND excluded.sim_uuid IS NOT NULL AND excluded.sim_uuid != '') "
+            "   OR ((nx_call_archive.sim_label IS NULL OR nx_call_archive.sim_label = '') AND excluded.sim_label IS NOT NULL AND excluded.sim_label != '') "
+            "   OR ((nx_call_archive.sim_short_label IS NULL OR nx_call_archive.sim_short_label = '') AND excluded.sim_short_label IS NOT NULL AND excluded.sim_short_label != '');";
 
         sqlite3_stmt *stmt = NULL;
         if (sqlite3_prepare_v2(db, upsertSQL, -1, &stmt, NULL) == SQLITE_OK) {
@@ -539,7 +543,7 @@
                 sqlite3_bind_double(stmt, 4, zdate);
                 sqlite3_bind_double(stmt, 5, rec.duration);
                 [NXCallHistoryEngine bindOptionalText:rec.address stmt:stmt index:6];
-                [NXCallHistoryEngine bindOptionalText:rec.displayName stmt:stmt index:7];
+                [NXCallHistoryEngine bindOptionalText:rec.rawDBName stmt:stmt index:7];
                 sqlite3_bind_int(stmt, 8, (int)rec.direction);
                 sqlite3_bind_int(stmt, 9, rec.isVideo ? 1 : 0);
                 [NXCallHistoryEngine bindOptionalText:rec.location stmt:stmt index:10];
@@ -579,6 +583,7 @@
             rec.normalizedDigits = [NXCallRecord normalizeDigits:rec.address];
 
             NSString *dbName = [NXCallHistoryEngine stringFromSQLiteStatement:qStmt column:5];
+            rec.rawDBName = dbName;
             NXContactInfo *contact = [self resolveContactForAddress:rec.address normalizedDigits:rec.normalizedDigits];
             if (contact) {
                 rec.displayName = contact.displayName;
