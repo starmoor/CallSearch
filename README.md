@@ -1,10 +1,6 @@
 # CallSearch
 
-[简体中文](#简体中文) | [English](#english)
-
----
-
-## 简体中文
+[English](#english)
 
 iOS 电话 App 增强插件，补全全量通话记录检索、永久保留、T9 拨号联想与双卡体验。
 
