@@ -75,5 +75,5 @@ make clean package FINALPACKAGE=1 THEOS_PACKAGE_SCHEME=roothide   # or rootless
 ## 截图 / Screenshots
 
 <p align="center">
-  <img src="screenshots/search.jpg" width="280" alt="CallSearch Screenshot" />
+  <img src="screenshots/search.png" width="300" alt="CallSearch Screenshot" />
 </p>
