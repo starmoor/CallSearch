@@ -286,7 +286,18 @@ static NSString * const kT9CellId = @"NXT9CandidateCell";
     }];
 
     if (matchRange.location != NSNotFound && NSMaxRange(matchRange) <= address.length) {
-        UIFont *boldFont = [UIFont systemFontOfSize:baseFont.pointSize weight:UIFontWeightBold];
+        static UIFont *titleBoldFont = nil;
+        static UIFont *subtitleBoldFont = nil;
+        static dispatch_once_t fontOnce;
+        dispatch_once(&fontOnce, ^{
+            titleBoldFont = [UIFont systemFontOfSize:15.5 weight:UIFontWeightBold];
+            subtitleBoldFont = [UIFont systemFontOfSize:12.5 weight:UIFontWeightBold];
+        });
+        UIFont *boldFont = (fabs(baseFont.pointSize - 15.5) < 0.1)
+            ? titleBoldFont
+            : ((fabs(baseFont.pointSize - 12.5) < 0.1)
+                ? subtitleBoldFont
+                : [UIFont systemFontOfSize:baseFont.pointSize weight:UIFontWeightBold]);
         [attr addAttributes:@{
             NSForegroundColorAttributeName: [UIColor systemBlueColor],
             NSFontAttributeName: boldFont

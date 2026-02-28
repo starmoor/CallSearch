@@ -58,6 +58,10 @@
                                                  selector:@selector(nx_handleCallHistoryChanged)
                                                      name:NXCallHistoryDidChangeNotification
                                                    object:nil];
+        [[NSNotificationCenter defaultCenter] addObserver:self
+                                                 selector:@selector(nx_handleCallHistoryChanged)
+                                                     name:CNContactStoreDidChangeNotification
+                                                   object:nil];
     }
     return self;
 }
@@ -430,8 +434,9 @@
     NSTimeInterval thirtyDaysAgo = [NSDate timeIntervalSinceReferenceDate] - (30.0 * 86400.0);
     NSMutableArray<NXT9SearchResult *> *matches = [NSMutableArray array];
 
+    NSUInteger scanned = 0;
     for (NXT9Candidate *cand in candidates) {
-        if ((matches.count & 0xFF) == 0 &&
+        if ((++scanned & 0x3F) == 0 &&
             atomic_load_explicit(&_generation, memory_order_relaxed) != gen) {
             return;
         }

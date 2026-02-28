@@ -22,6 +22,9 @@ FOUNDATION_EXPORT NSString *NXUnknownNumberTitle(void);
 /// Safe KVC reader that swallows NSUndefinedKeyException.
 FOUNDATION_EXPORT id _Nullable NXSafeKVC(id _Nullable obj, NSString *key);
 
+/// Fast relative call timestamp formatter using localtime_r (compact uses MM-dd / yy/MM/dd for inline cards).
+FOUNDATION_EXPORT NSString *NXFormatRelativeCallDate(NSDate * _Nullable date, BOOL compact);
+
 /// Creates a compact native-style SIM short-label badge (e.g. "主" / "副").
 FOUNDATION_EXPORT UILabel *NXMakeSIMBadgeLabel(void);
 

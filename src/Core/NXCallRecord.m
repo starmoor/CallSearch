@@ -68,6 +68,24 @@
 
 + (NSString *)formatPhoneNumber:(nullable NSString *)raw {
     if (raw.length == 0) return @"";
+
+    static NSCache<NSString *, NSString *> *formatCache = nil;
+    static dispatch_once_t cacheOnce;
+    dispatch_once(&cacheOnce, ^{
+        formatCache = [[NSCache alloc] init];
+        formatCache.countLimit = 2048;
+    });
+    NSString *cached = [formatCache objectForKey:raw];
+    if (cached) return cached;
+
+    NSString *formatted = [self computeFormattedPhoneNumber:raw];
+    if (formatted) {
+        [formatCache setObject:formatted forKey:raw];
+    }
+    return formatted ?: @"";
+}
+
++ (NSString *)computeFormattedPhoneNumber:(NSString *)raw {
     NSString *trimmed = [raw stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
     if (trimmed.length == 0) return @"";
 
@@ -296,6 +314,14 @@
         case NXCallDirectionIncoming:
             return NXLoc(@"呼入", @"Incoming");
     }
+}
+
+- (NSString *)archiveUniqueKey {
+    if (self.uniqueId.length > 0) {
+        return self.uniqueId;
+    }
+    double zdate = self.date ? self.date.timeIntervalSinceReferenceDate : 0.0;
+    return [NSString stringWithFormat:@"%.3f_%@_%ld", zdate, self.address ?: @"", (long)self.direction];
 }
 
 - (NSString *)formattedDuration {

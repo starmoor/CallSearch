@@ -442,6 +442,9 @@
         candidates = @[kNXArchivePrimaryPath, fallback];
     }
 
+    static os_unfair_lock schemaLock = OS_UNFAIR_LOCK_INIT;
+    static NSMutableSet<NSString *> *initializedPaths = nil;
+
     const char *schemaSQL =
         "PRAGMA journal_mode=WAL;"
         "CREATE TABLE IF NOT EXISTS nx_call_archive ("
@@ -460,7 +463,8 @@
         "  sim_label TEXT,"
         "  sim_short_label TEXT"
         ");"
-        "CREATE INDEX IF NOT EXISTS idx_nx_call_date ON nx_call_archive(z_date DESC);";
+        "CREATE INDEX IF NOT EXISTS idx_nx_call_date ON nx_call_archive(z_date DESC);"
+        "CREATE INDEX IF NOT EXISTS idx_nx_call_unique_id ON nx_call_archive(unique_id);";
 
     for (NSString *path in candidates) {
         NSString *dir = [path stringByDeletingLastPathComponent];
@@ -470,15 +474,26 @@
         int rc = sqlite3_open_v2(path.UTF8String, &db, SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE, NULL);
         if (rc == SQLITE_OK && db) {
             sqlite3_busy_timeout(db, 1500);
+
+            os_unfair_lock_lock(&schemaLock);
+            BOOL alreadyInit = [initializedPaths containsObject:path];
+            os_unfair_lock_unlock(&schemaLock);
+
+            if (alreadyInit) {
+                return db;
+            }
+
             if (sqlite3_exec(db, schemaSQL, NULL, NULL, NULL) == SQLITE_OK) {
-                static BOOL schemaMigrated = NO;
-                if (!schemaMigrated) {
-                    // Smoothly migrate existing archive DBs lacking dual-SIM columns
-                    sqlite3_exec(db, "ALTER TABLE nx_call_archive ADD COLUMN sim_uuid TEXT;", NULL, NULL, NULL);
-                    sqlite3_exec(db, "ALTER TABLE nx_call_archive ADD COLUMN sim_label TEXT;", NULL, NULL, NULL);
-                    sqlite3_exec(db, "ALTER TABLE nx_call_archive ADD COLUMN sim_short_label TEXT;", NULL, NULL, NULL);
-                    schemaMigrated = YES;
+                // Smoothly migrate existing archive DBs lacking dual-SIM columns
+                sqlite3_exec(db, "ALTER TABLE nx_call_archive ADD COLUMN sim_uuid TEXT;", NULL, NULL, NULL);
+                sqlite3_exec(db, "ALTER TABLE nx_call_archive ADD COLUMN sim_label TEXT;", NULL, NULL, NULL);
+                sqlite3_exec(db, "ALTER TABLE nx_call_archive ADD COLUMN sim_short_label TEXT;", NULL, NULL, NULL);
+                os_unfair_lock_lock(&schemaLock);
+                if (!initializedPaths) {
+                    initializedPaths = [NSMutableSet set];
                 }
+                [initializedPaths addObject:path];
+                os_unfair_lock_unlock(&schemaLock);
                 return db;
             }
         }
@@ -495,86 +510,52 @@
         return nil;
     }
 
-    if (systemRecords.count > 0) {
-        // Read existing archive keys/metadata so we only write new or updated rows
-        NSMutableDictionary<NSString *, NSNumber *> *existingDuration = [NSMutableDictionary dictionaryWithCapacity:systemRecords.count];
-        NSMutableSet<NSString *> *hasSIMSet = [NSMutableSet set];
-        NSMutableSet<NSString *> *hasLocSet = [NSMutableSet set];
-        sqlite3_stmt *checkStmt = NULL;
-        if (sqlite3_prepare_v2(db, "SELECT unique_key, COALESCE(duration, 0), sim_uuid, location FROM nx_call_archive;", -1, &checkStmt, NULL) == SQLITE_OK) {
-            while (sqlite3_step(checkStmt) == SQLITE_ROW) {
-                NSString *key = [NXCallHistoryEngine stringFromSQLiteStatement:checkStmt column:0];
-                if (key.length == 0) continue;
-                existingDuration[key] = @(sqlite3_column_double(checkStmt, 1));
-                if (sqlite3_column_type(checkStmt, 2) != SQLITE_NULL && sqlite3_column_bytes(checkStmt, 2) > 0) {
-                    [hasSIMSet addObject:key];
-                }
-                if (sqlite3_column_type(checkStmt, 3) != SQLITE_NULL && sqlite3_column_bytes(checkStmt, 3) > 0) {
-                    [hasLocSet addObject:key];
-                }
+    if (systemRecords.count > 0 && sqlite3_exec(db, "BEGIN IMMEDIATE;", NULL, NULL, NULL) == SQLITE_OK) {
+        const char *upsertSQL =
+            "INSERT INTO nx_call_archive "
+            "(unique_key, z_pk, unique_id, z_date, duration, address, db_name, direction, is_video, location, service_provider, sim_uuid, sim_label, sim_short_label) "
+            "VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14) "
+            "ON CONFLICT(unique_key) DO UPDATE SET "
+            "  duration = MAX(COALESCE(nx_call_archive.duration, 0), COALESCE(excluded.duration, 0)),"
+            "  db_name = COALESCE(NULLIF(nx_call_archive.db_name, ''), excluded.db_name),"
+            "  location = COALESCE(NULLIF(nx_call_archive.location, ''), excluded.location),"
+            "  sim_uuid = COALESCE(NULLIF(excluded.sim_uuid, ''), nx_call_archive.sim_uuid),"
+            "  sim_label = COALESCE(NULLIF(excluded.sim_label, ''), nx_call_archive.sim_label),"
+            "  sim_short_label = COALESCE(NULLIF(excluded.sim_short_label, ''), nx_call_archive.sim_short_label) "
+            "WHERE COALESCE(excluded.duration, 0) > COALESCE(nx_call_archive.duration, 0) + 0.01 "
+            "   OR ((nx_call_archive.db_name IS NULL OR nx_call_archive.db_name = '') AND excluded.db_name IS NOT NULL AND excluded.db_name != '') "
+            "   OR ((nx_call_archive.location IS NULL OR nx_call_archive.location = '') AND excluded.location IS NOT NULL AND excluded.location != '') "
+            "   OR ((nx_call_archive.sim_uuid IS NULL OR nx_call_archive.sim_uuid = '') AND excluded.sim_uuid IS NOT NULL AND excluded.sim_uuid != '');";
+
+        sqlite3_stmt *stmt = NULL;
+        if (sqlite3_prepare_v2(db, upsertSQL, -1, &stmt, NULL) == SQLITE_OK) {
+            for (NXCallRecord *rec in systemRecords) {
+                double zdate = rec.date ? rec.date.timeIntervalSinceReferenceDate : 0.0;
+                NSString *uKey = [rec archiveUniqueKey];
+
+                sqlite3_bind_text(stmt, 1, uKey.UTF8String, -1, SQLITE_TRANSIENT);
+                sqlite3_bind_int64(stmt, 2, rec.pk);
+                [NXCallHistoryEngine bindOptionalText:rec.uniqueId stmt:stmt index:3];
+                sqlite3_bind_double(stmt, 4, zdate);
+                sqlite3_bind_double(stmt, 5, rec.duration);
+                [NXCallHistoryEngine bindOptionalText:rec.address stmt:stmt index:6];
+                [NXCallHistoryEngine bindOptionalText:rec.displayName stmt:stmt index:7];
+                sqlite3_bind_int(stmt, 8, (int)rec.direction);
+                sqlite3_bind_int(stmt, 9, rec.isVideo ? 1 : 0);
+                [NXCallHistoryEngine bindOptionalText:rec.location stmt:stmt index:10];
+                [NXCallHistoryEngine bindOptionalText:rec.serviceProvider stmt:stmt index:11];
+                [NXCallHistoryEngine bindOptionalText:rec.simUUID stmt:stmt index:12];
+                [NXCallHistoryEngine bindOptionalText:rec.simLabel stmt:stmt index:13];
+                [NXCallHistoryEngine bindOptionalText:rec.simShortLabel stmt:stmt index:14];
+
+                sqlite3_step(stmt);
+                sqlite3_reset(stmt);
+                sqlite3_clear_bindings(stmt);
             }
-            sqlite3_finalize(checkStmt);
-        }
-
-        NSMutableArray<NXCallRecord *> *toUpsert = [NSMutableArray array];
-        for (NXCallRecord *rec in systemRecords) {
-            double zdate = rec.date ? rec.date.timeIntervalSinceReferenceDate : 0.0;
-            NSString *uKey = rec.uniqueId.length > 0
-                ? rec.uniqueId
-                : [NSString stringWithFormat:@"%.3f_%@_%ld", zdate, rec.address ?: @"", (long)rec.direction];
-            NSNumber *prevDur = existingDuration[uKey];
-            BOOL needsWrite = (!prevDur) ||
-                              (rec.duration > prevDur.doubleValue + 0.01) ||
-                              (rec.simUUID.length > 0 && ![hasSIMSet containsObject:uKey]) ||
-                              (rec.location.length > 0 && ![hasLocSet containsObject:uKey]);
-            if (needsWrite) {
-                [toUpsert addObject:rec];
-            }
-        }
-
-        if (toUpsert.count > 0 && sqlite3_exec(db, "BEGIN IMMEDIATE;", NULL, NULL, NULL) == SQLITE_OK) {
-            const char *upsertSQL =
-                "INSERT INTO nx_call_archive "
-                "(unique_key, z_pk, unique_id, z_date, duration, address, db_name, direction, is_video, location, service_provider, sim_uuid, sim_label, sim_short_label) "
-                "VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14) "
-                "ON CONFLICT(unique_key) DO UPDATE SET "
-                "  duration = MAX(COALESCE(duration, 0), COALESCE(excluded.duration, 0)),"
-                "  db_name = COALESCE(NULLIF(db_name, ''), excluded.db_name),"
-                "  location = COALESCE(NULLIF(location, ''), excluded.location),"
-                "  sim_uuid = COALESCE(NULLIF(excluded.sim_uuid, ''), sim_uuid),"
-                "  sim_label = COALESCE(NULLIF(excluded.sim_label, ''), sim_label),"
-                "  sim_short_label = COALESCE(NULLIF(excluded.sim_short_label, ''), sim_short_label);";
-
-            sqlite3_stmt *stmt = NULL;
-            if (sqlite3_prepare_v2(db, upsertSQL, -1, &stmt, NULL) == SQLITE_OK) {
-                for (NXCallRecord *rec in toUpsert) {
-                    double zdate = rec.date ? rec.date.timeIntervalSinceReferenceDate : 0.0;
-                    NSString *uKey = rec.uniqueId.length > 0
-                        ? rec.uniqueId
-                        : [NSString stringWithFormat:@"%.3f_%@_%ld", zdate, rec.address ?: @"", (long)rec.direction];
-
-                    sqlite3_bind_text(stmt, 1, uKey.UTF8String, -1, SQLITE_TRANSIENT);
-                    sqlite3_bind_int64(stmt, 2, rec.pk);
-                    [NXCallHistoryEngine bindOptionalText:rec.uniqueId stmt:stmt index:3];
-                    sqlite3_bind_double(stmt, 4, zdate);
-                    sqlite3_bind_double(stmt, 5, rec.duration);
-                    [NXCallHistoryEngine bindOptionalText:rec.address stmt:stmt index:6];
-                    [NXCallHistoryEngine bindOptionalText:rec.displayName stmt:stmt index:7];
-                    sqlite3_bind_int(stmt, 8, (int)rec.direction);
-                    sqlite3_bind_int(stmt, 9, rec.isVideo ? 1 : 0);
-                    [NXCallHistoryEngine bindOptionalText:rec.location stmt:stmt index:10];
-                    [NXCallHistoryEngine bindOptionalText:rec.serviceProvider stmt:stmt index:11];
-                    [NXCallHistoryEngine bindOptionalText:rec.simUUID stmt:stmt index:12];
-                    [NXCallHistoryEngine bindOptionalText:rec.simLabel stmt:stmt index:13];
-                    [NXCallHistoryEngine bindOptionalText:rec.simShortLabel stmt:stmt index:14];
-
-                    sqlite3_step(stmt);
-                    sqlite3_reset(stmt);
-                    sqlite3_clear_bindings(stmt);
-                }
-                sqlite3_finalize(stmt);
-            }
+            sqlite3_finalize(stmt);
             sqlite3_exec(db, "COMMIT;", NULL, NULL, NULL);
+        } else {
+            sqlite3_exec(db, "ROLLBACK;", NULL, NULL, NULL);
         }
     }
 

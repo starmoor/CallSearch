@@ -15,14 +15,14 @@ extern NSNotificationName const NXCallHistoryDidChangeNotification;
 
 @interface NXCallHistoryEngine : NSObject
 
-@property (nonatomic, assign, readonly) NSUInteger totalCount;
-@property (nonatomic, assign, readonly) NSUInteger systemCount;
-@property (nonatomic, assign, readonly) BOOL archiveEnabled;
-@property (nonatomic, assign, readonly) BOOL hasMultipleSIMs;
-@property (nonatomic, copy, readonly) NSArray<NXSIMIdentity *> *availableSIMs;
-@property (nonatomic, copy, readonly) NSString *dataSourceDescription;
-@property (nonatomic, copy, readonly, nullable) NSString *lastErrorMessage;
-@property (nonatomic, assign, readonly) BOOL isLoading;
+@property (atomic, assign, readonly) NSUInteger totalCount;
+@property (atomic, assign, readonly) NSUInteger systemCount;
+@property (atomic, assign, readonly) BOOL archiveEnabled;
+@property (atomic, assign, readonly) BOOL hasMultipleSIMs;
+@property (atomic, copy, readonly) NSArray<NXSIMIdentity *> *availableSIMs;
+@property (atomic, copy, readonly) NSString *dataSourceDescription;
+@property (atomic, copy, readonly, nullable) NSString *lastErrorMessage;
+@property (atomic, assign, readonly) BOOL isLoading;
 
 /// Thread-safe snapshot of currently cached records (empty if not loaded yet).
 @property (nonatomic, copy, readonly) NSArray<NXCallRecord *> *cachedRecords;

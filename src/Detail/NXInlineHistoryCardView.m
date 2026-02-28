@@ -114,36 +114,7 @@ static NSString * const kNXInlineRowCellId = @"NXInlineCallRowCell";
 }
 
 + (NSString *)formatCompactDate:(nullable NSDate *)date {
-    if (!date) return NXLoc(@"未知时间", @"Unknown");
-
-    static NSDateFormatter *hmFmt = nil;
-    static NSDateFormatter *mdhmFmt = nil;
-    static NSDateFormatter *ymdhmFmt = nil;
-    static dispatch_once_t onceToken;
-    dispatch_once(&onceToken, ^{
-        hmFmt = [[NSDateFormatter alloc] init];
-        hmFmt.dateFormat = @"HH:mm";
-
-        mdhmFmt = [[NSDateFormatter alloc] init];
-        mdhmFmt.dateFormat = @"MM-dd HH:mm";
-
-        ymdhmFmt = [[NSDateFormatter alloc] init];
-        ymdhmFmt.dateFormat = @"yy/MM/dd HH:mm";
-    });
-
-    NSCalendar *cal = [NSCalendar currentCalendar];
-    if ([cal isDateInToday:date]) {
-        return [NSString stringWithFormat:NXLoc(@"今天 %@", @"Today %@"), [hmFmt stringFromDate:date]];
-    }
-    if ([cal isDateInYesterday:date]) {
-        return [NSString stringWithFormat:NXLoc(@"昨天 %@", @"Yesterday %@"), [hmFmt stringFromDate:date]];
-    }
-    NSInteger thisYear = [cal component:NSCalendarUnitYear fromDate:[NSDate date]];
-    NSInteger dateYear = [cal component:NSCalendarUnitYear fromDate:date];
-    if (thisYear == dateYear) {
-        return [mdhmFmt stringFromDate:date];
-    }
-    return [ymdhmFmt stringFromDate:date];
+    return NXFormatRelativeCallDate(date, YES);
 }
 
 - (void)configureWithRecord:(NXCallRecord *)record

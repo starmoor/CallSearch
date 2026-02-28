@@ -43,6 +43,7 @@ typedef NS_ENUM(NSInteger, NXCallDateFilter) {
 @property (nonatomic, strong, nullable) NSDate *customStartDate;
 @property (nonatomic, strong, nullable) NSDate *customEndDate;
 @property (nonatomic, assign) BOOL didAutoFocus;
+@property (nonatomic, copy, nullable) dispatch_block_t pendingSearchBlock;
 
 @end
 
@@ -477,7 +478,27 @@ static NSString * const kCellIdentifier = @"NXCallResultCell";
 }
 
 - (void)nx_searchTextChanged {
-    [self triggerSearch];
+    if (self.searchField.markedTextRange != nil) {
+        return;
+    }
+    if (self.pendingSearchBlock) {
+        dispatch_block_cancel(self.pendingSearchBlock);
+        self.pendingSearchBlock = nil;
+    }
+    NSString *text = self.searchField.text ?: @"";
+    if (text.length == 0) {
+        [self triggerSearch];
+        return;
+    }
+    __weak typeof(self) weakSelf = self;
+    dispatch_block_t block = dispatch_block_create(0, ^{
+        __strong typeof(weakSelf) strongSelf = weakSelf;
+        if (!strongSelf) return;
+        strongSelf.pendingSearchBlock = nil;
+        [strongSelf triggerSearch];
+    });
+    self.pendingSearchBlock = block;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(80 * NSEC_PER_MSEC)), dispatch_get_main_queue(), block);
 }
 
 - (void)nx_dateFilterChanged {
@@ -605,6 +626,10 @@ static NSString * const kCellIdentifier = @"NXCallResultCell";
 }
 
 - (void)triggerSearch {
+    if (self.pendingSearchBlock) {
+        dispatch_block_cancel(self.pendingSearchBlock);
+        self.pendingSearchBlock = nil;
+    }
     self.currentQuery = self.searchField.text ?: @"";
 
     NSDate *startDate = nil;
@@ -630,12 +655,16 @@ static NSString * const kCellIdentifier = @"NXCallResultCell";
         [strongSelf.spinner stopAnimating];
         [strongSelf nx_refreshSIMFilterButton];
         strongSelf.results = results;
-        NSString *summary = [NSString stringWithFormat:NXLoc(@"%lu / %lu 条", @"%lu / %lu"),
-                             (unsigned long)results.count,
-                             (unsigned long)totalCount];
-        strongSelf.statusLabel.text = rangeLabel.length > 0
-            ? [NSString stringWithFormat:@"%@ · %@", rangeLabel, summary]
-            : summary;
+        if (totalCount == 0 && [NXCallHistoryEngine sharedEngine].lastErrorMessage.length > 0 && statusText.length > 0) {
+            strongSelf.statusLabel.text = statusText;
+        } else {
+            NSString *summary = [NSString stringWithFormat:NXLoc(@"%lu / %lu 条", @"%lu / %lu"),
+                                 (unsigned long)results.count,
+                                 (unsigned long)totalCount];
+            strongSelf.statusLabel.text = rangeLabel.length > 0
+                ? [NSString stringWithFormat:@"%@ · %@", rangeLabel, summary]
+                : summary;
+        }
         strongSelf.selectButton.enabled = (results.count > 0 || strongSelf.isEditing);
         [strongSelf.tableView reloadData];
         if (strongSelf.isEditing) {
@@ -662,6 +691,10 @@ static NSString * const kCellIdentifier = @"NXCallResultCell";
 #pragma mark - Actions & Navigation
 
 - (void)dealloc {
+    if (_pendingSearchBlock) {
+        dispatch_block_cancel(_pendingSearchBlock);
+        _pendingSearchBlock = nil;
+    }
     [[NSNotificationCenter defaultCenter] removeObserver:self];
 }
 

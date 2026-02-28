@@ -535,8 +535,9 @@ NSNotificationName const NXCallHistoryDidChangeNotification = @"NXCallHistoryDid
                 }
             }
 
+            NSUInteger scanned = 0;
             for (NXCallRecord *rec in allRecords) {
-                if ((matched.count & 0xFF) == 0 &&
+                if ((++scanned & 0x3F) == 0 &&
                     atomic_load_explicit(&self->_searchGeneration, memory_order_relaxed) != gen) {
                     return;
                 }

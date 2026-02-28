@@ -70,37 +70,25 @@
 }
 
 + (NSString *)formatDisplayDate:(nullable NSDate *)date {
-    if (!date) return @"";
+    return NXFormatRelativeCallDate(date, NO);
+}
 
-    NSCalendar *cal = [NSCalendar currentCalendar];
-    static NSDateFormatter *timeFmt = nil;
-    static NSDateFormatter *thisYearFmt = nil;
-    static NSDateFormatter *fullYearFmt = nil;
++ (UIImage *)cachedIconForDirection:(NXCallDirection)direction isVideo:(BOOL)isVideo {
+    static UIImage *icons[6];
     static dispatch_once_t onceToken;
     dispatch_once(&onceToken, ^{
-        timeFmt = [[NSDateFormatter alloc] init];
-        timeFmt.dateFormat = @"HH:mm";
-
-        thisYearFmt = [[NSDateFormatter alloc] init];
-        thisYearFmt.dateFormat = @"MM/dd HH:mm";
-
-        fullYearFmt = [[NSDateFormatter alloc] init];
-        fullYearFmt.dateFormat = @"yyyy/MM/dd HH:mm";
+        UIImageSymbolConfiguration *cfg = [UIImageSymbolConfiguration configurationWithPointSize:15 weight:UIImageSymbolWeightMedium];
+        icons[0] = [UIImage systemImageNamed:@"phone.arrow.down.left" withConfiguration:cfg];
+        icons[1] = [UIImage systemImageNamed:@"video" withConfiguration:cfg];
+        icons[2] = [UIImage systemImageNamed:@"phone.arrow.up.right" withConfiguration:cfg];
+        icons[3] = [UIImage systemImageNamed:@"video.fill" withConfiguration:cfg];
+        icons[4] = [UIImage systemImageNamed:@"phone.down.fill" withConfiguration:cfg];
+        icons[5] = [UIImage systemImageNamed:@"video.slash.fill" withConfiguration:cfg];
     });
-
-    if ([cal isDateInToday:date]) {
-        return [NSString stringWithFormat:NXLoc(@"今天 %@", @"Today %@"), [timeFmt stringFromDate:date]];
-    }
-    if ([cal isDateInYesterday:date]) {
-        return [NSString stringWithFormat:NXLoc(@"昨天 %@", @"Yesterday %@"), [timeFmt stringFromDate:date]];
-    }
-
-    NSInteger nowYear = [cal component:NSCalendarUnitYear fromDate:[NSDate date]];
-    NSInteger dateYear = [cal component:NSCalendarUnitYear fromDate:date];
-    if (nowYear == dateYear) {
-        return [thisYearFmt stringFromDate:date];
-    }
-    return [fullYearFmt stringFromDate:date];
+    NSUInteger base = 0;
+    if (direction == NXCallDirectionOutgoing) base = 2;
+    else if (direction == NXCallDirectionMissed) base = 4;
+    return icons[base + (isVideo ? 1 : 0)];
 }
 
 + (NSAttributedString *)highlightedString:(NSString *)text
@@ -167,31 +155,26 @@
 - (void)configureWithRecord:(NXCallRecord *)record
                       query:(NSString *)query
                showSIMBadge:(BOOL)showSIMBadge {
-    NSString *symbolName = @"phone.arrow.down.left";
-    UIColor *iconColor = [UIColor secondaryLabelColor];
-    UIColor *titleColor = [UIColor labelColor];
+    BOOL isMissed = (record.direction == NXCallDirectionMissed);
+    UIColor *iconColor = isMissed ? [UIColor systemRedColor] : [UIColor secondaryLabelColor];
+    UIColor *titleColor = isMissed ? [UIColor systemRedColor] : [UIColor labelColor];
 
-    if (record.direction == NXCallDirectionOutgoing) {
-        symbolName = record.isVideo ? @"video.fill" : @"phone.arrow.up.right";
-    } else if (record.direction == NXCallDirectionMissed) {
-        symbolName = record.isVideo ? @"video.slash.fill" : @"phone.down.fill";
-        iconColor = [UIColor systemRedColor];
-        titleColor = [UIColor systemRedColor];
-    } else {
-        symbolName = record.isVideo ? @"video" : @"phone.arrow.down.left";
-    }
-
-    UIImageSymbolConfiguration *cfg = [UIImageSymbolConfiguration configurationWithPointSize:15 weight:UIImageSymbolWeightMedium];
-    self.iconView.image = [UIImage systemImageNamed:symbolName withConfiguration:cfg];
+    self.iconView.image = [NXCallResultCell cachedIconForDirection:record.direction isVideo:record.isVideo];
     self.iconView.tintColor = iconColor;
 
+    BOOL hasQuery = (query.length > 0);
     NSString *displayTitle = (record.address.length > 0 && [record.displayName isEqualToString:record.address])
         ? [NXCallRecord formatPhoneNumber:record.address]
         : record.displayName;
-    self.titleLabel.attributedText = [NXCallResultCell highlightedString:displayTitle
-                                                                   query:query
-                                                               baseColor:titleColor
-                                                                baseFont:self.titleLabel.font];
+    if (hasQuery) {
+        self.titleLabel.attributedText = [NXCallResultCell highlightedString:displayTitle
+                                                                       query:query
+                                                                   baseColor:titleColor
+                                                                    baseFont:self.titleLabel.font];
+    } else {
+        self.titleLabel.textColor = titleColor;
+        self.titleLabel.text = displayTitle;
+    }
 
     if (showSIMBadge && record.simShortLabel.length > 0) {
         self.simBadgeLabel.text = [NSString stringWithFormat:@" %@ ", record.simShortLabel];
@@ -201,7 +184,7 @@
         self.simBadgeLabel.hidden = YES;
     }
 
-    NSMutableArray<NSString *> *subParts = [NSMutableArray array];
+    NSMutableArray<NSString *> *subParts = [NSMutableArray arrayWithCapacity:4];
     if (record.address.length > 0 && ![record.address isEqualToString:record.displayName]) {
         [subParts addObject:[NXCallRecord formatPhoneNumber:record.address]];
     }
@@ -216,10 +199,15 @@
     }
     [subParts addObject:[record formattedDuration]];
     NSString *subText = [subParts componentsJoinedByString:@" · "];
-    self.subtitleLabel.attributedText = [NXCallResultCell highlightedString:subText
-                                                                      query:query
-                                                                  baseColor:[UIColor secondaryLabelColor]
-                                                                   baseFont:self.subtitleLabel.font];
+    if (hasQuery) {
+        self.subtitleLabel.attributedText = [NXCallResultCell highlightedString:subText
+                                                                          query:query
+                                                                      baseColor:[UIColor secondaryLabelColor]
+                                                                       baseFont:self.subtitleLabel.font];
+    } else {
+        self.subtitleLabel.textColor = [UIColor secondaryLabelColor];
+        self.subtitleLabel.text = subText;
+    }
 
     self.dateLabel.text = [NXCallResultCell formatDisplayDate:record.date];
 }

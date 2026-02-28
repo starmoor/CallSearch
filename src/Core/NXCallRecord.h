@@ -54,6 +54,7 @@ typedef NS_ENUM(NSInteger, NXCallSearchScope) {
 - (NSString *)serviceDisplayName;
 - (NSString *)directionDisplayName;
 - (NSString *)formattedDuration;
+- (NSString *)archiveUniqueKey;
 + (nullable NSURL *)dialURLForAddress:(nullable NSString *)address isVideo:(BOOL)isVideo;
 + (nullable NSURL *)smsURLForAddress:(nullable NSString *)address;
 - (void)ensureSearchIndex;

@@ -175,6 +175,32 @@ matchesDigitsKey:(nullable NSString *)targetDigitsKey
     sqlite3 *db = [self openArchiveDatabase];
     if (!db) return 0;
 
+    NSUInteger deleted = 0;
+
+    // Fast indexed path when deleting strictly by unique_key / unique_id
+    if (targetDigitsKey.length == 0 && targetLowerAddress.length == 0) {
+        if (uniqueIds.count > 0 && sqlite3_exec(db, "BEGIN IMMEDIATE;", NULL, NULL, NULL) == SQLITE_OK) {
+            sqlite3_stmt *delStmt = NULL;
+            if (sqlite3_prepare_v2(db, "DELETE FROM nx_call_archive WHERE unique_key = ?1 OR unique_id = ?1;", -1, &delStmt, NULL) == SQLITE_OK) {
+                for (NSString *key in uniqueIds) {
+                    if (key.length == 0) continue;
+                    sqlite3_bind_text(delStmt, 1, key.UTF8String, -1, SQLITE_TRANSIENT);
+                    if (sqlite3_step(delStmt) == SQLITE_DONE) {
+                        deleted += (NSUInteger)sqlite3_changes(db);
+                    }
+                    sqlite3_reset(delStmt);
+                    sqlite3_clear_bindings(delStmt);
+                }
+                sqlite3_finalize(delStmt);
+                sqlite3_exec(db, "COMMIT;", NULL, NULL, NULL);
+            } else {
+                sqlite3_exec(db, "ROLLBACK;", NULL, NULL, NULL);
+            }
+        }
+        sqlite3_close(db);
+        return deleted;
+    }
+
     NSMutableArray<NSString *> *keysToDelete = [NSMutableArray array];
     sqlite3_stmt *qStmt = NULL;
     if (sqlite3_prepare_v2(db, "SELECT unique_key, unique_id, address FROM nx_call_archive;", -1, &qStmt, NULL) == SQLITE_OK) {
@@ -184,7 +210,8 @@ matchesDigitsKey:(nullable NSString *)targetDigitsKey
             NSString *addr = [NXCallHistoryEngine stringFromSQLiteStatement:qStmt column:2];
             if (uKey.length == 0) continue;
 
-            BOOL matched = (uId.length > 0 && [uniqueIds containsObject:uId]) ||
+            BOOL matched = [uniqueIds containsObject:uKey] ||
+                           (uId.length > 0 && [uniqueIds containsObject:uId]) ||
                            [NXCallHistoryEngine address:addr matchesDigitsKey:targetDigitsKey lowerAddress:targetLowerAddress];
             if (matched) {
                 [keysToDelete addObject:uKey];
@@ -193,21 +220,22 @@ matchesDigitsKey:(nullable NSString *)targetDigitsKey
         sqlite3_finalize(qStmt);
     }
 
-    NSUInteger deleted = 0;
     if (keysToDelete.count > 0 && sqlite3_exec(db, "BEGIN IMMEDIATE;", NULL, NULL, NULL) == SQLITE_OK) {
         sqlite3_stmt *delStmt = NULL;
         if (sqlite3_prepare_v2(db, "DELETE FROM nx_call_archive WHERE unique_key = ?1;", -1, &delStmt, NULL) == SQLITE_OK) {
             for (NSString *key in keysToDelete) {
                 sqlite3_bind_text(delStmt, 1, key.UTF8String, -1, SQLITE_TRANSIENT);
                 if (sqlite3_step(delStmt) == SQLITE_DONE) {
-                    deleted += 1;
+                    deleted += (NSUInteger)sqlite3_changes(db);
                 }
                 sqlite3_reset(delStmt);
                 sqlite3_clear_bindings(delStmt);
             }
             sqlite3_finalize(delStmt);
+            sqlite3_exec(db, "COMMIT;", NULL, NULL, NULL);
+        } else {
+            sqlite3_exec(db, "ROLLBACK;", NULL, NULL, NULL);
         }
-        sqlite3_exec(db, "COMMIT;", NULL, NULL, NULL);
     }
 
     sqlite3_close(db);
@@ -338,14 +366,18 @@ matchesDigitsKey:(nullable NSString *)targetDigitsKey
         return;
     }
 
-    NSMutableSet<NSString *> *uniqueIds = [NSMutableSet setWithCapacity:records.count];
+    NSMutableSet<NSString *> *uniqueKeys = [NSMutableSet setWithCapacity:records.count];
     for (NXCallRecord *rec in records) {
+        NSString *key = [rec archiveUniqueKey];
+        if (key.length > 0) {
+            [uniqueKeys addObject:key];
+        }
         if (rec.uniqueId.length > 0) {
-            [uniqueIds addObject:rec.uniqueId];
+            [uniqueKeys addObject:rec.uniqueId];
         }
     }
 
-    if (uniqueIds.count == 0) {
+    if (uniqueKeys.count == 0) {
         if (completion) {
             dispatch_async(dispatch_get_main_queue(), ^{
                 completion(0, nil);
@@ -354,7 +386,7 @@ matchesDigitsKey:(nullable NSString *)targetDigitsKey
         return;
     }
 
-    NSSet<NSString *> *idSet = [uniqueIds copy];
+    NSSet<NSString *> *idSet = [uniqueKeys copy];
     dispatch_async(_engineQueue, ^{
         [self loadSynchronouslyIfNeededForce:NO];
 
@@ -370,7 +402,8 @@ matchesDigitsKey:(nullable NSString *)targetDigitsKey
         NSMutableArray<NXCallRecord *> *remaining = [NSMutableArray arrayWithCapacity:self->_records.count];
         NSUInteger memoryRemoved = 0;
         for (NXCallRecord *rec in self->_records) {
-            if (rec.uniqueId.length > 0 && [idSet containsObject:rec.uniqueId]) {
+            if ((rec.uniqueId.length > 0 && [idSet containsObject:rec.uniqueId]) ||
+                [idSet containsObject:[rec archiveUniqueKey]]) {
                 memoryRemoved += 1;
             } else {
                 [remaining addObject:rec];

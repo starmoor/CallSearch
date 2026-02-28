@@ -35,14 +35,14 @@ FOUNDATION_EXPORT NSString * const kNXArchivePrimaryPath;
     atomic_uint_fast64_t _searchGeneration;
 }
 
-@property (nonatomic, assign, readwrite) NSUInteger totalCount;
-@property (nonatomic, assign, readwrite) NSUInteger systemCount;
-@property (nonatomic, assign, readwrite) BOOL archiveEnabled;
-@property (nonatomic, assign, readwrite) BOOL hasMultipleSIMs;
-@property (nonatomic, copy, readwrite) NSArray<NXSIMIdentity *> *availableSIMs;
-@property (nonatomic, copy, readwrite) NSString *dataSourceDescription;
-@property (nonatomic, copy, readwrite, nullable) NSString *lastErrorMessage;
-@property (nonatomic, assign, readwrite) BOOL isLoading;
+@property (atomic, assign, readwrite) NSUInteger totalCount;
+@property (atomic, assign, readwrite) NSUInteger systemCount;
+@property (atomic, assign, readwrite) BOOL archiveEnabled;
+@property (atomic, assign, readwrite) BOOL hasMultipleSIMs;
+@property (atomic, copy, readwrite) NSArray<NXSIMIdentity *> *availableSIMs;
+@property (atomic, copy, readwrite) NSString *dataSourceDescription;
+@property (atomic, copy, readwrite, nullable) NSString *lastErrorMessage;
+@property (atomic, assign, readwrite) BOOL isLoading;
 
 + (double)mtimeForPath:(NSString *)path;
 + (nullable NSString *)normalizedUUIDString:(nullable id)raw;

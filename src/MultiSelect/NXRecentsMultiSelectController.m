@@ -8,14 +8,7 @@ static const void *kNXMultiSelectControllerKey = &kNXMultiSelectControllerKey;
 static CGFloat const kCheckmarkGutterWidth = 56.0;
 static CGFloat const kToolbarHeight = 49.0;
 
-static id NXSafeValueForKey(id obj, NSString *key) {
-    if (!obj || key.length == 0) return nil;
-    @try {
-        return [obj valueForKey:key];
-    } @catch (__unused NSException *ex) {
-        return nil;
-    }
-}
+
 
 @implementation NXRecentsMultiSelectController {
     __weak UIViewController *_vc;
@@ -51,6 +44,9 @@ static id NXSafeValueForKey(id obj, NSString *key) {
 }
 
 - (void)dealloc {
+    if (_dragSelectGesture && _tableView) {
+        [_tableView removeGestureRecognizer:_dragSelectGesture];
+    }
     [_bottomBarContainer removeFromSuperview];
 }
 
@@ -227,8 +223,12 @@ static id NXSafeValueForKey(id obj, NSString *key) {
 
     if (animated) {
         _bottomBarContainer.alpha = 0.0;
+        __weak typeof(self) weakSelf = self;
         [UIView animateWithDuration:0.2 animations:^{
-            self->_bottomBarContainer.alpha = 1.0;
+            __strong typeof(weakSelf) strongSelf = weakSelf;
+            if (strongSelf) {
+                strongSelf->_bottomBarContainer.alpha = 1.0;
+            }
         }];
     } else {
         _bottomBarContainer.alpha = 1.0;
@@ -240,12 +240,17 @@ static id NXSafeValueForKey(id obj, NSString *key) {
     if (!_bottomBarContainer || !_bottomBarContainer.superview) return;
 
     if (animated) {
+        __weak typeof(self) weakSelf = self;
         [UIView animateWithDuration:0.18 animations:^{
-            self->_bottomBarContainer.alpha = 0.0;
+            __strong typeof(weakSelf) strongSelf = weakSelf;
+            if (strongSelf) {
+                strongSelf->_bottomBarContainer.alpha = 0.0;
+            }
         } completion:^(BOOL finished) {
-            if (finished && !self->_vc.isEditing) {
-                self->_bottomBarContainer.hidden = YES;
-                [self->_bottomBarContainer removeFromSuperview];
+            __strong typeof(weakSelf) strongSelf = weakSelf;
+            if (finished && strongSelf && !strongSelf->_vc.isEditing) {
+                strongSelf->_bottomBarContainer.hidden = YES;
+                [strongSelf->_bottomBarContainer removeFromSuperview];
             }
         }];
     } else {
@@ -359,7 +364,7 @@ static id NXSafeValueForKey(id obj, NSString *key) {
         } @catch (__unused NSException *ex) {}
     }
 
-    id calls = NXSafeValueForKey(vc, @"recentCalls");
+    id calls = NXSafeKVC(vc, @"recentCalls");
     if ([calls isKindOfClass:[NSArray class]] && indexPath.row >= 0 && (NSUInteger)indexPath.row < [(NSArray *)calls count]) {
         return [(NSArray *)calls objectAtIndex:(NSUInteger)indexPath.row];
     }
@@ -369,12 +374,12 @@ static id NXSafeValueForKey(id obj, NSString *key) {
 - (void)collectUniqueIdsFromRecentCall:(id)call intoSet:(NSMutableSet<NSString *> *)uniqueIds {
     if (!call) return;
 
-    id uid = NXSafeValueForKey(call, @"uniqueId");
+    id uid = NXSafeKVC(call, @"uniqueId");
     if ([uid isKindOfClass:[NSString class]] && [(NSString *)uid length] > 0) {
         [uniqueIds addObject:uid];
     }
 
-    id occurrences = NXSafeValueForKey(call, @"callOccurrences");
+    id occurrences = NXSafeKVC(call, @"callOccurrences");
     if ([occurrences isKindOfClass:[NSArray class]]) {
         for (id occ in (NSArray *)occurrences) {
             if ([occ isKindOfClass:[NSDictionary class]]) {
@@ -386,7 +391,7 @@ static id NXSafeValueForKey(id obj, NSString *key) {
                     }
                 }
             } else {
-                id occUid = NXSafeValueForKey(occ, @"uniqueId");
+                id occUid = NXSafeKVC(occ, @"uniqueId");
                 if ([occUid isKindOfClass:[NSString class]] && [(NSString *)occUid length] > 0) {
                     [uniqueIds addObject:occUid];
                 }
@@ -433,7 +438,7 @@ static id NXSafeValueForKey(id obj, NSString *key) {
     }
 
     if (!deletedViaNative && callsToDelete.count > 0) {
-        id recentsCtrl = NXSafeValueForKey(vc, @"recentsController");
+        id recentsCtrl = NXSafeKVC(vc, @"recentsController");
         SEL deleteCallsSel = NSSelectorFromString(@"deleteRecentCalls:");
         if (recentsCtrl && [recentsCtrl respondsToSelector:deleteCallsSel]) {
             @try {
