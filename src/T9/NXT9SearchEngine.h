@@ -37,6 +37,7 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)invalidateAndReload;
 - (void)searchWithDigits:(nullable NSString *)rawInput
               completion:(void (^)(NSArray<NXT9SearchResult *> *results))completion;
+- (NSDictionary<NSString *, id> *)diagnosticSnapshot;
 
 @end
 
