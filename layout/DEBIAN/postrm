@@ -1,0 +1,11 @@
+#!/bin/sh
+set -e
+
+# Intentionally preserve /private/var/mobile/Library/CallHistoryDB/nx_call_archive.sqlite
+# on both remove and purge to avoid irreversible loss of user call history.
+if [ "$1" = "remove" ] || [ "$1" = "purge" ]; then
+    rm -f /tmp/nxcallsearch_diag.json /private/tmp/nxcallsearch_diag.json 2>/dev/null || true
+    find /private/var/mobile/Containers/Data/Application -maxdepth 4 -name "nxcallsearch_diag.json" -delete 2>/dev/null || true
+fi
+
+exit 0

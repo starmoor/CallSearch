@@ -38,8 +38,8 @@ iOS 电话 App 增强插件，补全全量通话记录检索、永久保留、T9
 **Q：拨号盘 T9 联想支持中文多音字姓氏和陌生号码吗？**
 支持。T9 索引同时覆盖通讯录联系人与通话记录中的陌生号码，支持全拼、首字母、音节前缀与号码子串匹配，并内置常见中文多音姓氏映射（如曾、单、解、仇、区、查、重、乐、柏、盖、朴、翟、缪等），避免系统拼音转换误读导致搜不到。
 
-**Q：插件是否联网或上传隐私数据？卸载后有残留影响吗？**
-完全离线运行，无任何网络请求与数据上报，归档数据库仅保存在本机 `/private/var/mobile/Library/CallHistoryDB/nx_call_archive.sqlite`。卸载后电话 App 与系统通话同步进程立即恢复原生行为，不影响原有通话记录。
+**Q：插件是否联网或上传隐私数据？卸载后会删除通话记录吗？**
+完全离线运行，无任何网络请求与数据上报，归档数据库仅保存在本机 `/private/var/mobile/Library/CallHistoryDB/nx_call_archive.sqlite`。无论是常规卸载还是 `apt purge`，卸载脚本仅清理临时诊断文件，不会删除系统原生通话库，也不会自动删除 `nx_call_archive.sqlite`，日后重装可直接恢复历史归档；若确认不再需要，可手动删除该文件。需要注意：卸载后 `nxcallkeep` 不再阻止系统自动裁剪，原生「最近通话」会恢复 iOS 默认约 1000 条的上限，超出上限的更早记录会被系统从原生列表裁掉，但仍完整保存在归档库中。
 
 **Q：如何确认插件已正常注入或排查异常？**
 仓库自带真机诊断脚本，连接手机后可执行 `bash diag.sh`（首次未启动电话可用 `--launch`，查看近期日志可用 `--logs`），输出各 Hook 分组状态、归档与系统记录数、双卡信息及 T9 索引状态。
@@ -95,8 +95,8 @@ The stock `CallHistory.storedata` schema is never modified. `nxcallkeep` prevent
 **Q: Does T9 dialpad search support polyphonic Chinese surnames and unknown numbers?**
 Yes. The T9 index covers both Contacts and unknown numbers from call history, matching full Pinyin, initials, syllable prefixes, and phone substrings, plus a built-in polyphonic Chinese surname map so common surnames like 曾, 单, 解, 仇, 区, 查, 重, 乐, 柏, 盖, 朴, 翟, and 缪 match accurately.
 
-**Q: Does CallSearch send any data over the network?**
-No. Everything runs offline and locally on-device. The archive lives at `/private/var/mobile/Library/CallHistoryDB/nx_call_archive.sqlite`, and uninstalling the tweak cleanly restores stock Phone and `CallHistorySyncHelper` behavior.
+**Q: Does CallSearch send any data over the network? Will uninstalling delete my call history?**
+No network requests or telemetry—everything stays local on-device. Neither regular removal nor `apt purge` deletes your stock call database or the local archive at `/private/var/mobile/Library/CallHistoryDB/nx_call_archive.sqlite` (the maintainer script only removes temporary diagnostic files), so reinstalling restores your archived calls immediately, or you can delete the archive file manually if no longer needed. Note that once uninstalled, `nxcallkeep` stops blocking `CallHistorySyncHelper`, so stock Recents resumes iOS's ~1,000-entry pruning while older entries remain intact inside `nx_call_archive.sqlite`.
 
 **Q: How can I verify the tweak is active or inspect runtime state?**
 Run `bash diag.sh` (or `--launch` / `--logs`) from the repo to collect a live diagnostic snapshot covering hook groups, system vs. archive record counts, SIM state, and T9 index counts.
