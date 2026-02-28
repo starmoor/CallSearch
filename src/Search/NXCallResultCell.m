@@ -91,24 +91,63 @@
     return icons[base + (isVideo ? 1 : 0)];
 }
 
-+ (NSAttributedString *)highlightedString:(NSString *)text
-                                    query:(NSString *)query
-                                baseColor:(UIColor *)baseColor
-                                 baseFont:(UIFont *)baseFont {
-    NSMutableAttributedString *attr = [[NSMutableAttributedString alloc] initWithString:text ?: @""
-                                                                             attributes:@{
-        NSForegroundColorAttributeName: baseColor,
-        NSFontAttributeName: baseFont
-    }];
-    NSString *trimmed = [query stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
-    if (trimmed.length == 0 || text.length == 0) {
-        return attr;
++ (void)cachedTokensForQuery:(NSString *)query
+                   outTokens:(NSArray<NSString *> * _Nonnull * _Nonnull)outTokens
+              outDigitTokens:(NSArray<NSString *> * _Nonnull * _Nonnull)outDigitTokens {
+    static NSString *cachedQuery = nil;
+    static NSArray<NSString *> *cachedTokens = nil;
+    static NSArray<NSString *> *cachedDigitTokens = nil;
+
+    if (cachedQuery && [cachedQuery isEqualToString:query]) {
+        *outTokens = cachedTokens;
+        *outDigitTokens = cachedDigitTokens;
+        return;
     }
 
-    NSArray<NSString *> *tokens = [trimmed componentsSeparatedByCharactersInSet:[NSCharacterSet whitespaceCharacterSet]];
-    UIColor *highlightBg = [[UIColor systemYellowColor] colorWithAlphaComponent:0.35];
-    for (NSString *token in tokens) {
-        if (token.length == 0) continue;
+    NSString *trimmed = [query stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+    if (trimmed.length == 0) {
+        cachedQuery = [query copy];
+        cachedTokens = @[];
+        cachedDigitTokens = @[];
+        *outTokens = cachedTokens;
+        *outDigitTokens = cachedDigitTokens;
+        return;
+    }
+
+    NSArray<NSString *> *rawTokens = [trimmed componentsSeparatedByCharactersInSet:[NSCharacterSet whitespaceCharacterSet]];
+    NSMutableArray<NSString *> *tokens = [NSMutableArray arrayWithCapacity:rawTokens.count];
+    NSMutableArray<NSString *> *digitTokens = [NSMutableArray arrayWithCapacity:rawTokens.count];
+    for (NSString *token in rawTokens) {
+        if (token.length > 0) {
+            [tokens addObject:token];
+            [digitTokens addObject:[NXCallRecord normalizeDigits:token]];
+        }
+    }
+
+    cachedQuery = [query copy];
+    cachedTokens = [tokens copy];
+    cachedDigitTokens = [digitTokens copy];
+    *outTokens = cachedTokens;
+    *outDigitTokens = cachedDigitTokens;
+}
+
++ (nullable NSAttributedString *)highlightedStringIfMatched:(NSString *)text
+                                                     tokens:(NSArray<NSString *> *)tokens
+                                                digitTokens:(NSArray<NSString *> *)digitTokens
+                                                  baseColor:(UIColor *)baseColor
+                                                   baseFont:(UIFont *)baseFont {
+    if (tokens.count == 0 || text.length == 0) {
+        return nil;
+    }
+
+    NSMutableAttributedString *attr = nil;
+    UIColor *highlightBg = nil;
+    NSString *textDigits = nil;
+    NSUInteger *origIndices = NULL;
+    NSUInteger digitCount = 0;
+
+    for (NSUInteger t = 0; t < tokens.count; t++) {
+        NSString *token = tokens[t];
         BOOL matchedDirect = NO;
         NSRange searchRange = NSMakeRange(0, text.length);
         while (searchRange.location < text.length) {
@@ -117,6 +156,14 @@
                 break;
             }
             matchedDirect = YES;
+            if (!attr) {
+                attr = [[NSMutableAttributedString alloc] initWithString:text
+                                                              attributes:@{
+                    NSForegroundColorAttributeName: baseColor,
+                    NSFontAttributeName: baseFont
+                }];
+                highlightBg = [[UIColor systemYellowColor] colorWithAlphaComponent:0.35];
+            }
             [attr addAttribute:NSBackgroundColorAttributeName value:highlightBg range:found];
             NSUInteger nextLoc = NSMaxRange(found);
             if (nextLoc >= text.length) break;
@@ -125,31 +172,75 @@
 
         // Support matching formatted phone numbers across spaces/dashes
         if (!matchedDirect) {
-            NSString *digitToken = [NXCallRecord normalizeDigits:token];
+            NSString *digitToken = digitTokens[t];
             if (digitToken.length >= 2) {
-                NSMutableString *textDigits = [NSMutableString stringWithCapacity:text.length];
-                NSMutableArray<NSNumber *> *origIndices = [NSMutableArray arrayWithCapacity:text.length];
-                for (NSUInteger i = 0; i < text.length; i++) {
-                    unichar ch = [text characterAtIndex:i];
-                    if (ch >= '0' && ch <= '9') {
-                        [textDigits appendFormat:@"%C", ch];
-                        [origIndices addObject:@(i)];
+                if (!textDigits) {
+                    NSUInteger len = text.length;
+                    NSMutableString *buf = [NSMutableString stringWithCapacity:len];
+                    origIndices = (NSUInteger *)malloc(len * sizeof(NSUInteger));
+                    if (origIndices) {
+                        for (NSUInteger i = 0; i < len; i++) {
+                            unichar ch = [text characterAtIndex:i];
+                            if (ch >= '0' && ch <= '9') {
+                                [buf appendFormat:@"%C", ch];
+                                origIndices[digitCount++] = i;
+                            }
+                        }
                     }
+                    textDigits = buf;
                 }
-                NSRange dFound = [textDigits rangeOfString:digitToken];
-                if (dFound.location != NSNotFound && NSMaxRange(dFound) <= origIndices.count) {
-                    NSUInteger startIdx = origIndices[dFound.location].unsignedIntegerValue;
-                    NSUInteger endIdx = origIndices[NSMaxRange(dFound) - 1].unsignedIntegerValue;
-                    if (endIdx >= startIdx && endIdx < text.length) {
-                        [attr addAttribute:NSBackgroundColorAttributeName
-                                     value:highlightBg
-                                     range:NSMakeRange(startIdx, endIdx - startIdx + 1)];
+                if (origIndices && digitCount >= digitToken.length) {
+                    NSRange dFound = [textDigits rangeOfString:digitToken];
+                    if (dFound.location != NSNotFound && NSMaxRange(dFound) <= digitCount) {
+                        NSUInteger startIdx = origIndices[dFound.location];
+                        NSUInteger endIdx = origIndices[NSMaxRange(dFound) - 1];
+                        if (endIdx >= startIdx && endIdx < text.length) {
+                            if (!attr) {
+                                attr = [[NSMutableAttributedString alloc] initWithString:text
+                                                                              attributes:@{
+                                    NSForegroundColorAttributeName: baseColor,
+                                    NSFontAttributeName: baseFont
+                                }];
+                                highlightBg = [[UIColor systemYellowColor] colorWithAlphaComponent:0.35];
+                            }
+                            [attr addAttribute:NSBackgroundColorAttributeName
+                                         value:highlightBg
+                                         range:NSMakeRange(startIdx, endIdx - startIdx + 1)];
+                        }
                     }
                 }
             }
         }
     }
+
+    if (origIndices) {
+        free(origIndices);
+    }
     return attr;
+}
+
++ (NSAttributedString *)highlightedString:(NSString *)text
+                                    query:(NSString *)query
+                                baseColor:(UIColor *)baseColor
+                                 baseFont:(UIFont *)baseFont {
+    NSArray<NSString *> *tokens = nil;
+    NSArray<NSString *> *digitTokens = nil;
+    if (query.length > 0) {
+        [self cachedTokensForQuery:query outTokens:&tokens outDigitTokens:&digitTokens];
+    }
+    NSAttributedString *matched = [self highlightedStringIfMatched:text
+                                                            tokens:tokens ?: @[]
+                                                       digitTokens:digitTokens ?: @[]
+                                                         baseColor:baseColor
+                                                          baseFont:baseFont];
+    if (matched) {
+        return matched;
+    }
+    return [[NSAttributedString alloc] initWithString:text ?: @""
+                                           attributes:@{
+        NSForegroundColorAttributeName: baseColor,
+        NSFontAttributeName: baseFont
+    }];
 }
 
 - (void)configureWithRecord:(NXCallRecord *)record
@@ -162,15 +253,24 @@
     self.iconView.image = [NXCallResultCell cachedIconForDirection:record.direction isVideo:record.isVideo];
     self.iconView.tintColor = iconColor;
 
-    BOOL hasQuery = (query.length > 0);
+    NSArray<NSString *> *tokens = nil;
+    NSArray<NSString *> *digitTokens = nil;
+    if (query.length > 0) {
+        [NXCallResultCell cachedTokensForQuery:query outTokens:&tokens outDigitTokens:&digitTokens];
+    }
+
     NSString *displayTitle = (record.address.length > 0 && [record.displayName isEqualToString:record.address])
         ? [NXCallRecord formatPhoneNumber:record.address]
         : record.displayName;
-    if (hasQuery) {
-        self.titleLabel.attributedText = [NXCallResultCell highlightedString:displayTitle
-                                                                       query:query
-                                                                   baseColor:titleColor
-                                                                    baseFont:self.titleLabel.font];
+    NSAttributedString *titleAttr = (tokens.count > 0)
+        ? [NXCallResultCell highlightedStringIfMatched:displayTitle
+                                                tokens:tokens
+                                           digitTokens:digitTokens
+                                             baseColor:titleColor
+                                              baseFont:self.titleLabel.font]
+        : nil;
+    if (titleAttr) {
+        self.titleLabel.attributedText = titleAttr;
     } else {
         self.titleLabel.textColor = titleColor;
         self.titleLabel.text = displayTitle;
@@ -199,11 +299,15 @@
     }
     [subParts addObject:[record formattedDuration]];
     NSString *subText = [subParts componentsJoinedByString:@" · "];
-    if (hasQuery) {
-        self.subtitleLabel.attributedText = [NXCallResultCell highlightedString:subText
-                                                                          query:query
-                                                                      baseColor:[UIColor secondaryLabelColor]
-                                                                       baseFont:self.subtitleLabel.font];
+    NSAttributedString *subAttr = (tokens.count > 0)
+        ? [NXCallResultCell highlightedStringIfMatched:subText
+                                                tokens:tokens
+                                           digitTokens:digitTokens
+                                             baseColor:[UIColor secondaryLabelColor]
+                                              baseFont:self.subtitleLabel.font]
+        : nil;
+    if (subAttr) {
+        self.subtitleLabel.attributedText = subAttr;
     } else {
         self.subtitleLabel.textColor = [UIColor secondaryLabelColor];
         self.subtitleLabel.text = subText;

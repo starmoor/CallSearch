@@ -282,11 +282,9 @@
         rec.location = (idxLoc >= 0) ? [NXCallHistoryEngine stringFromSQLiteStatement:stmt column:idxLoc] : nil;
         rec.uniqueId = (idxUID >= 0) ? [NXCallHistoryEngine stringFromSQLiteStatement:stmt column:idxUID] : nil;
 
-        NSString *simUUID = (idxLocalUUID >= 0) ? [NXCallHistoryEngine uuidStringFromSQLiteStatement:stmt column:idxLocalUUID] : nil;
-        if (simUUID.length == 0 && idxOutUUID >= 0) {
-            simUUID = [NXCallHistoryEngine uuidStringFromSQLiteStatement:stmt column:idxOutUUID];
-        }
-        rec.simUUID = simUUID;
+        NSString *localUUID = (idxLocalUUID >= 0) ? [NXCallHistoryEngine uuidStringFromSQLiteStatement:stmt column:idxLocalUUID] : nil;
+        NSString *outUUID = (idxOutUUID >= 0) ? [NXCallHistoryEngine uuidStringFromSQLiteStatement:stmt column:idxOutUUID] : nil;
+        rec.simUUID = [self preferredSIMUUIDFromLocalUUID:localUUID outgoingUUID:outUUID];
         [self applySIMInfoToRecord:rec];
 
         [results addObject:rec];
@@ -401,11 +399,9 @@
         rec.location = [NXCallHistoryEngine safeValueForObject:call key:@"callerIdLocation"];
         rec.uniqueId = [NXCallHistoryEngine safeValueForObject:call key:@"uniqueId"];
 
-        NSString *simUUID = [NXCallHistoryEngine normalizedUUIDString:[NXCallHistoryEngine safeValueForObject:call key:@"localParticipantUUID"]];
-        if (simUUID.length == 0) {
-            simUUID = [NXCallHistoryEngine normalizedUUIDString:[NXCallHistoryEngine safeValueForObject:call key:@"outgoingLocalParticipantUUID"]];
-        }
-        rec.simUUID = simUUID;
+        NSString *localUUID = [NXCallHistoryEngine normalizedUUIDString:[NXCallHistoryEngine safeValueForObject:call key:@"localParticipantUUID"]];
+        NSString *outUUID = [NXCallHistoryEngine normalizedUUIDString:[NXCallHistoryEngine safeValueForObject:call key:@"outgoingLocalParticipantUUID"]];
+        rec.simUUID = [self preferredSIMUUIDFromLocalUUID:localUUID outgoingUUID:outUUID];
         [self applySIMInfoToRecord:rec];
 
         [results addObject:rec];
@@ -528,8 +524,8 @@
             "   OR ((nx_call_archive.db_name IS NULL OR nx_call_archive.db_name = '') AND excluded.db_name IS NOT NULL AND excluded.db_name != '') "
             "   OR ((nx_call_archive.location IS NULL OR nx_call_archive.location = '') AND excluded.location IS NOT NULL AND excluded.location != '') "
             "   OR ((nx_call_archive.sim_uuid IS NULL OR nx_call_archive.sim_uuid = '') AND excluded.sim_uuid IS NOT NULL AND excluded.sim_uuid != '') "
-            "   OR ((nx_call_archive.sim_label IS NULL OR nx_call_archive.sim_label = '') AND excluded.sim_label IS NOT NULL AND excluded.sim_label != '') "
-            "   OR ((nx_call_archive.sim_short_label IS NULL OR nx_call_archive.sim_short_label = '') AND excluded.sim_short_label IS NOT NULL AND excluded.sim_short_label != '');";
+            "   OR (excluded.sim_label IS NOT NULL AND excluded.sim_label != '' AND COALESCE(nx_call_archive.sim_label, '') != excluded.sim_label) "
+            "   OR (excluded.sim_short_label IS NOT NULL AND excluded.sim_short_label != '' AND COALESCE(nx_call_archive.sim_short_label, '') != excluded.sim_short_label);";
 
         sqlite3_stmt *stmt = NULL;
         if (sqlite3_prepare_v2(db, upsertSQL, -1, &stmt, NULL) == SQLITE_OK) {

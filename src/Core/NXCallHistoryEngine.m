@@ -40,6 +40,7 @@ NSNotificationName const NXCallHistoryDidChangeNotification = @"NXCallHistoryDid
         _lastDBMtime = -1;
         _lastWALMtime = -1;
         _lastFallbackLoadTime = 0;
+        _lastSIMLoadTime = 0;
         _deletedTombstones = [NSMutableDictionary dictionary];
         atomic_init(&_contactsDirty, false);
         atomic_init(&_searchGeneration, 0);
@@ -222,11 +223,29 @@ NSNotificationName const NXCallHistoryDidChangeNotification = @"NXCallHistoryDid
     return nil;
 }
 
-- (void)loadSIMIdentities {
++ (BOOL)isValidSIMUUID:(nullable NSString *)uuid {
+    if (uuid.length == 0) return NO;
+    return ![uuid isEqualToString:@"00000000-0000-0000-0000-000000000000"];
+}
+
+- (nullable NSString *)preferredSIMUUIDFromLocalUUID:(nullable NSString *)localUUID outgoingUUID:(nullable NSString *)outgoingUUID {
+    NSString *local = [NXCallHistoryEngine isValidSIMUUID:localUUID] ? localUUID.uppercaseString : nil;
+    NSString *outgoing = [NXCallHistoryEngine isValidSIMUUID:outgoingUUID] ? outgoingUUID.uppercaseString : nil;
+    if (local && _simIdentityMap[local]) {
+        return local;
+    }
+    if (outgoing && _simIdentityMap[outgoing]) {
+        return outgoing;
+    }
+    return local ?: outgoing;
+}
+
+- (BOOL)loadSIMIdentities {
+    _lastSIMLoadTime = [NSDate timeIntervalSinceReferenceDate];
     dlopen("/System/Library/PrivateFrameworks/TelephonyUtilities.framework/TelephonyUtilities", RTLD_LAZY);
     Class pmCls = NSClassFromString(@"TUCallProviderManager");
     if (!pmCls) {
-        return;
+        return NO;
     }
 
     NSMutableDictionary<NSString *, NXSIMIdentity *> *map = [NSMutableDictionary dictionary];
@@ -247,7 +266,7 @@ NSNotificationName const NXCallHistoryDidChangeNotification = @"NXCallHistoryDid
                 NSString *accountUUID = [NXCallHistoryEngine normalizedUUIDString:[NXCallHistoryEngine safeValueForObject:ident key:@"accountUUID"]];
                 NSString *identUUID = [NXCallHistoryEngine normalizedUUIDString:[NXCallHistoryEngine safeValueForObject:ident key:@"UUID"]];
                 NSString *primaryUUID = accountUUID ?: identUUID;
-                if (primaryUUID.length == 0) continue;
+                if (![NXCallHistoryEngine isValidSIMUUID:primaryUUID]) continue;
 
                 NSString *fullName = [NXCallHistoryEngine safeValueForObject:ident key:@"localizedName"];
                 NSString *shortName = [NXCallHistoryEngine safeValueForObject:ident key:@"localizedShortName"];
@@ -274,7 +293,7 @@ NSNotificationName const NXCallHistoryDidChangeNotification = @"NXCallHistoryDid
 
                 [activeList addObject:sim];
                 map[primaryUUID] = sim;
-                if (identUUID.length > 0 && !map[identUUID]) {
+                if ([NXCallHistoryEngine isValidSIMUUID:identUUID] && !map[identUUID]) {
                     map[identUUID] = sim;
                 }
             }
@@ -282,9 +301,28 @@ NSNotificationName const NXCallHistoryDidChangeNotification = @"NXCallHistoryDid
     } @catch (__unused NSException *ex) {
     }
 
+    BOOL changed = NO;
+    if (_simIdentitiesLoaded) {
+        if (activeList.count != _activeSIMList.count) {
+            changed = YES;
+        } else {
+            for (NSUInteger i = 0; i < activeList.count; i++) {
+                NXSIMIdentity *a = activeList[i];
+                NXSIMIdentity *b = _activeSIMList[i];
+                if (![a.uuid isEqualToString:b.uuid] ||
+                    ![a.label isEqualToString:b.label] ||
+                    ![a.shortLabel isEqualToString:b.shortLabel]) {
+                    changed = YES;
+                    break;
+                }
+            }
+        }
+    }
+
     _simIdentityMap = map;
     _activeSIMList = activeList;
     _simIdentitiesLoaded = YES;
+    return changed;
 }
 
 - (void)applySIMInfoToRecord:(NXCallRecord *)rec {
@@ -416,14 +454,37 @@ NSNotificationName const NXCallHistoryDidChangeNotification = @"NXCallHistoryDid
     });
 }
 
+- (void)scheduleSearchIndexWarmUpForRecords:(NSArray<NXCallRecord *> *)records startIndex:(NSUInteger)startIndex {
+    if (startIndex >= records.count) return;
+    __weak typeof(self) weakSelf = self;
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
+        __strong typeof(weakSelf) strongSelf = weakSelf;
+        if (!strongSelf) return;
+        dispatch_async(strongSelf->_engineQueue, ^{
+            if (strongSelf->_records != records) return;
+            NSUInteger endIndex = MIN(startIndex + 256, records.count);
+            for (NSUInteger i = startIndex; i < endIndex; i++) {
+                [records[i] ensureSearchIndex];
+            }
+            if (endIndex < records.count) {
+                [strongSelf scheduleSearchIndexWarmUpForRecords:records startIndex:endIndex];
+            }
+        });
+    });
+}
+
 - (void)loadSynchronouslyIfNeededForce:(BOOL)force {
     double dbMtime = [NXCallHistoryEngine mtimeForPath:kNXCallHistoryDBPath];
     double walMtime = [NXCallHistoryEngine mtimeForPath:kNXCallHistoryWALPath];
     BOOL statUnavailable = (dbMtime < 0 && walMtime < 0);
     NSTimeInterval nowTs = [NSDate timeIntervalSinceReferenceDate];
     BOOL contactsDirty = atomic_exchange_explicit(&_contactsDirty, false, memory_order_relaxed);
+    BOOL simChanged = NO;
+    if (!_simIdentitiesLoaded || force || (nowTs - _lastSIMLoadTime) >= 60.0) {
+        simChanged = [self loadSIMIdentities];
+    }
 
-    if (!force && !contactsDirty && _records.count > 0) {
+    if (!force && !contactsDirty && !simChanged && _records.count > 0) {
         BOOL cacheValid = statUnavailable
             ? (_lastFallbackLoadTime > 0 && (nowTs - _lastFallbackLoadTime) < 10.0)
             : (dbMtime == _lastDBMtime && walMtime == _lastWALMtime);
@@ -436,9 +497,6 @@ NSNotificationName const NXCallHistoryDidChangeNotification = @"NXCallHistoryDid
     self.isLoading = YES;
     if (!_contactsLoaded || contactsDirty || force) {
         [self loadContactsIfAuthorized];
-    }
-    if (!_simIdentitiesLoaded || force) {
-        [self loadSIMIdentities];
     }
 
     NSString *sqliteErr = nil;
@@ -459,7 +517,7 @@ NSNotificationName const NXCallHistoryDidChangeNotification = @"NXCallHistoryDid
     NSArray<NXCallRecord *> *archived = [self syncAndLoadArchiveWithSystemRecords:systemRecords];
 
     if (archived != nil && (archived.count > 0 || systemRecords != nil)) {
-        if (!contactsDirty && !force) {
+        if (!contactsDirty && !simChanged && !force) {
             [self preserveSearchIndexesFrom:previousRecords into:archived];
         }
         [self setCachedRecordsSnapshot:archived];
@@ -472,13 +530,14 @@ NSNotificationName const NXCallHistoryDidChangeNotification = @"NXCallHistoryDid
         self.lastErrorMessage = nil;
         [self updateAvailableSIMsFromRecords:_records];
         self.isLoading = NO;
+        [self scheduleSearchIndexWarmUpForRecords:_records startIndex:0];
         NXCallLog(@"history loaded (archive): total=%lu system=%lu sims=%lu", (unsigned long)self.totalCount, (unsigned long)self.systemCount, (unsigned long)self.availableSIMs.count);
         return;
     }
 
     self.archiveEnabled = NO;
     if (systemRecords.count > 0) {
-        if (!contactsDirty && !force) {
+        if (!contactsDirty && !simChanged && !force) {
             [self preserveSearchIndexesFrom:previousRecords into:systemRecords];
         }
         [self setCachedRecordsSnapshot:systemRecords];
@@ -501,6 +560,7 @@ NSNotificationName const NXCallHistoryDidChangeNotification = @"NXCallHistoryDid
     }
     [self updateAvailableSIMsFromRecords:_records];
     self.isLoading = NO;
+    [self scheduleSearchIndexWarmUpForRecords:_records startIndex:0];
     NXCallLog(@"history loaded (%@): total=%lu system=%lu sims=%lu err=%@", self.dataSourceDescription, (unsigned long)self.totalCount, (unsigned long)self.systemCount, (unsigned long)self.availableSIMs.count, self.lastErrorMessage ?: @"none");
 }
 

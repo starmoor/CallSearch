@@ -210,8 +210,8 @@ static NSString * const kCellIdentifier = @"NXCallResultCell";
     _tableView.dataSource = self;
     _tableView.delegate = self;
     _tableView.keyboardDismissMode = UIScrollViewKeyboardDismissModeOnDrag;
-    _tableView.rowHeight = UITableViewAutomaticDimension;
-    _tableView.estimatedRowHeight = 62.0;
+    _tableView.rowHeight = 60.0;
+    _tableView.estimatedRowHeight = 60.0;
     _tableView.translatesAutoresizingMaskIntoConstraints = NO;
     [_tableView registerClass:[NXCallResultCell class] forCellReuseIdentifier:kCellIdentifier];
     [self.view addSubview:_tableView];
@@ -339,14 +339,19 @@ static NSString * const kCellIdentifier = @"NXCallResultCell";
     self.missedButton.configuration = cfg;
 }
 
-- (void)nx_refreshSIMFilterButton {
+- (BOOL)nx_refreshSIMFilterButton {
     NXCallHistoryEngine *engine = [NXCallHistoryEngine sharedEngine];
     NSArray<NXSIMIdentity *> *sims = engine.availableSIMs;
+    BOOL clearedStaleSelection = NO;
     if (!engine.hasMultipleSIMs || sims.count < 2) {
+        if (self.selectedSIMUUID.length > 0) {
+            self.selectedSIMUUID = nil;
+            clearedStaleSelection = YES;
+        }
         self.simFilterButton.hidden = YES;
         self.simFilterButton.menu = nil;
         self.searchField.placeholder = NXLoc(@"姓名、号码", @"Name, number");
-        return;
+        return clearedStaleSelection;
     }
 
     self.simFilterButton.hidden = NO;
@@ -359,6 +364,10 @@ static NSString * const kCellIdentifier = @"NXCallResultCell";
                 selectedSIM = sim;
                 break;
             }
+        }
+        if (!selectedSIM) {
+            self.selectedSIMUUID = nil;
+            clearedStaleSelection = YES;
         }
     }
 
@@ -415,6 +424,7 @@ static NSString * const kCellIdentifier = @"NXCallResultCell";
     cfg.baseForegroundColor = fg;
     cfg.background.backgroundColor = bg;
     self.simFilterButton.configuration = cfg;
+    return clearedStaleSelection;
 }
 
 - (void)nx_deleteSelectedIndexPaths:(NSArray<NSIndexPath *> *)sortedDescIndexPaths {
@@ -664,7 +674,10 @@ static NSString * const kCellIdentifier = @"NXCallResultCell";
         __strong typeof(weakSelf) strongSelf = weakSelf;
         if (!strongSelf) return;
         [strongSelf.spinner stopAnimating];
-        [strongSelf nx_refreshSIMFilterButton];
+        if ([strongSelf nx_refreshSIMFilterButton]) {
+            [strongSelf triggerSearch];
+            return;
+        }
         strongSelf.results = results;
         if (totalCount == 0 && [NXCallHistoryEngine sharedEngine].lastErrorMessage.length > 0 && statusText.length > 0) {
             strongSelf.statusLabel.text = statusText;
