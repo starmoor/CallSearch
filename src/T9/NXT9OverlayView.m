@@ -23,6 +23,7 @@ static const NSUInteger kT9MaxExpandedRows = 4;
     if (self) {
         self.backgroundColor = [UIColor clearColor];
         self.contentView.backgroundColor = [UIColor clearColor];
+        self.accessibilityIdentifier = @"callsearch.t9.candidateCell";
 
         _titleLabel = [[UILabel alloc] init];
         _titleLabel.font = [UIFont systemFontOfSize:15.5 weight:UIFontWeightSemibold];
@@ -42,6 +43,7 @@ static const NSUInteger kT9MaxExpandedRows = 4;
         UIImageSymbolConfiguration *cfg = [UIImageSymbolConfiguration configurationWithPointSize:15 weight:UIImageSymbolWeightMedium];
         [_fillButton setImage:[UIImage systemImageNamed:@"arrow.up.left" withConfiguration:cfg] forState:UIControlStateNormal];
         _fillButton.tintColor = [UIColor systemBlueColor];
+        _fillButton.accessibilityIdentifier = @"callsearch.t9.fillButton";
         _fillButton.accessibilityLabel = NXLoc(@"填入拨号栏", @"Fill Number");
         _fillButton.translatesAutoresizingMaskIntoConstraints = NO;
         [_fillButton addTarget:self action:@selector(nx_fillTapped) forControlEvents:UIControlEventTouchUpInside];
@@ -103,6 +105,7 @@ static NSString * const kT9CellId = @"NXT9CandidateCell";
         _results = @[];
         _isExpanded = NO;
         self.hidden = YES;
+        self.accessibilityIdentifier = @"callsearch.t9.overlay";
         self.clipsToBounds = NO;
         self.layer.shadowColor = [UIColor blackColor].CGColor;
         self.layer.shadowOpacity = 0.14f;
@@ -133,6 +136,7 @@ static NSString * const kT9CellId = @"NXT9CandidateCell";
         if (@available(iOS 15.0, *)) {
             _tableView.sectionHeaderTopPadding = 0;
         }
+        _tableView.accessibilityIdentifier = @"callsearch.t9.candidatesTable";
         _tableView.translatesAutoresizingMaskIntoConstraints = NO;
         [_tableView registerClass:[NXT9CandidateCell class] forCellReuseIdentifier:kT9CellId];
         [_blurView.contentView addSubview:_tableView];
@@ -149,6 +153,7 @@ static NSString * const kT9CellId = @"NXT9CandidateCell";
         _expandButton.titleLabel.textAlignment = NSTextAlignmentCenter;
         _expandButton.tintColor = [UIColor systemBlueColor];
         _expandButton.hidden = YES;
+        _expandButton.accessibilityIdentifier = @"callsearch.t9.expandButton";
         _expandButton.translatesAutoresizingMaskIntoConstraints = NO;
         [_expandButton addTarget:self action:@selector(nx_toggleExpand) forControlEvents:UIControlEventTouchUpInside];
         [_blurView.contentView addSubview:_expandButton];
@@ -202,6 +207,7 @@ static NSString * const kT9CellId = @"NXT9CandidateCell";
     if (self.results.count == 0) {
         self.isExpanded = NO;
         self.hidden = YES;
+        self.accessibilityIdentifier = @"callsearch.t9.overlay";
         self.heightConstraint.constant = kT9RowHeight;
         [self.tableView reloadData];
         return;
@@ -248,6 +254,9 @@ static NSString * const kT9CellId = @"NXT9CandidateCell";
             ? NXLoc(@"收起\n▴", @"Less\n▴")
             : [NSString stringWithFormat:NXLoc(@"%lu条\n▾", @"%lu\n▾"), (unsigned long)self.results.count];
         [self.expandButton setTitle:title forState:UIControlStateNormal];
+        self.expandButton.accessibilityLabel = self.isExpanded
+            ? NXLoc(@"收起候选列表", @"Collapse suggestions")
+            : [NSString stringWithFormat:NXLoc(@"展开全部候选，共 %lu 条", @"Expand %lu suggestions"), (unsigned long)self.results.count];
     } else {
         self.tableTrailingToExpandConstraint.active = NO;
         self.tableTrailingToEdgeConstraint.active = YES;
@@ -332,6 +341,10 @@ static NSString * const kT9CellId = @"NXT9CandidateCell";
                                                                     suffix:nil];
         cell.subtitleLabel.text = cand.subtitle.length > 0 ? cand.subtitle : NXLoc(@"历史通话号码", @"Call History");
     }
+
+    cell.accessibilityLabel = cand.isContact
+        ? [NSString stringWithFormat:@"%@, %@", cand.displayName ?: @"", cand.address ?: @""]
+        : [NSString stringWithFormat:@"%@, %@", cand.address ?: @"", cand.subtitle.length > 0 ? cand.subtitle : NXLoc(@"历史通话号码", @"Call History")];
 
     __weak typeof(self) weakSelf = self;
     NSString *addr = cand.address;

@@ -8,6 +8,7 @@
     self = [super initWithStyle:style reuseIdentifier:reuseIdentifier];
     if (self) {
         self.accessoryType = UITableViewCellAccessoryDetailButton;
+        self.accessibilityIdentifier = @"callsearch.search.resultCell";
 
         _iconView = [[UIImageView alloc] init];
         _iconView.contentMode = UIViewContentModeScaleAspectFit;
@@ -314,6 +315,19 @@
     }
 
     self.dateLabel.text = [NXCallResultCell formatDisplayDate:record.date];
+
+    NSString *dirLabel = (record.direction == NXCallDirectionMissed)
+        ? NXLoc(@"未接来电", @"Missed call")
+        : ((record.direction == NXCallDirectionOutgoing)
+            ? NXLoc(@"呼出电话", @"Outgoing call")
+            : NXLoc(@"呼入电话", @"Incoming call"));
+    NSMutableArray<NSString *> *a11yParts = [NSMutableArray arrayWithCapacity:5];
+    [a11yParts addObject:dirLabel];
+    if (displayTitle.length > 0) [a11yParts addObject:displayTitle];
+    if (showSIMBadge && record.simLabel.length > 0) [a11yParts addObject:record.simLabel];
+    if (subText.length > 0) [a11yParts addObject:subText];
+    if (self.dateLabel.text.length > 0) [a11yParts addObject:self.dateLabel.text];
+    self.accessibilityLabel = [a11yParts componentsJoinedByString:@", "];
 }
 
 @end

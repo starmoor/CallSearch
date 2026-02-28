@@ -125,6 +125,7 @@ static CGFloat const kToolbarHeight = 49.0;
     hairline.backgroundColor = [UIColor separatorColor];
 
     _toolbar = [[UIToolbar alloc] init];
+    _toolbar.accessibilityIdentifier = @"callsearch.multiSelect.toolbar";
     _toolbar.translatesAutoresizingMaskIntoConstraints = NO;
     UIToolbarAppearance *appearance = [[UIToolbarAppearance alloc] init];
     [appearance configureWithTransparentBackground];
@@ -137,6 +138,7 @@ static CGFloat const kToolbarHeight = 49.0;
                                                        style:UIBarButtonItemStylePlain
                                                       target:self
                                                       action:@selector(handleLeftActionTapped)];
+    _leftActionItem.accessibilityIdentifier = @"callsearch.multiSelect.selectAll";
 
     UIBarButtonItem *flex = [[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemFlexibleSpace
                                                                           target:nil
@@ -148,6 +150,7 @@ static CGFloat const kToolbarHeight = 49.0;
                                                   action:@selector(handleDeleteTapped)];
     _deleteItem.tintColor = [UIColor systemRedColor];
     _deleteItem.enabled = NO;
+    _deleteItem.accessibilityIdentifier = @"callsearch.multiSelect.delete";
 
     _toolbar.items = @[_leftActionItem, flex, _deleteItem];
 

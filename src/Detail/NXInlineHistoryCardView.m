@@ -195,6 +195,7 @@ static NSString * const kNXInlineRowCellId = @"NXInlineCallRowCell";
         _records = @[];
         _isExpanded = NO;
         self.clipsToBounds = YES;
+        self.accessibilityIdentifier = @"callsearch.detail.historyCard";
         [self applyCardAppearance];
         [self setupSubviews];
     }
@@ -236,6 +237,7 @@ static NSString * const kNXInlineRowCellId = @"NXInlineCallRowCell";
     _titleLabel.text = NXLoc(@"通话记录", @"Call History");
     _titleLabel.font = [UIFont systemFontOfSize:13.0 weight:UIFontWeightMedium];
     _titleLabel.textColor = [UIColor secondaryLabelColor];
+    _titleLabel.accessibilityTraits |= UIAccessibilityTraitHeader;
     _titleLabel.translatesAutoresizingMaskIntoConstraints = NO;
     [headerView addSubview:_titleLabel];
 
@@ -245,6 +247,7 @@ static NSString * const kNXInlineRowCellId = @"NXInlineCallRowCell";
     _summaryLabel.textColor = [UIColor secondaryLabelColor];
     _summaryLabel.textAlignment = NSTextAlignmentRight;
     _summaryLabel.lineBreakMode = NSLineBreakByTruncatingTail;
+    _summaryLabel.accessibilityIdentifier = @"callsearch.detail.summary";
     _summaryLabel.translatesAutoresizingMaskIntoConstraints = NO;
     [_summaryLabel setContentCompressionResistancePriority:UILayoutPriorityDefaultLow forAxis:UILayoutConstraintAxisHorizontal];
     [headerView addSubview:_summaryLabel];
@@ -254,6 +257,7 @@ static NSString * const kNXInlineRowCellId = @"NXInlineCallRowCell";
     [_deleteButton setImage:[UIImage systemImageNamed:@"trash" withConfiguration:trashCfg] forState:UIControlStateNormal];
     _deleteButton.tintColor = [UIColor tertiaryLabelColor];
     _deleteButton.hidden = YES;
+    _deleteButton.accessibilityIdentifier = @"callsearch.detail.deleteButton";
     _deleteButton.accessibilityLabel = NXLoc(@"按号码删除通话记录", @"Delete Call History for Number");
     _deleteButton.translatesAutoresizingMaskIntoConstraints = NO;
     [_deleteButton addTarget:self action:@selector(nx_deleteTapped) forControlEvents:UIControlEventTouchUpInside];
@@ -306,6 +310,7 @@ static NSString * const kNXInlineRowCellId = @"NXInlineCallRowCell";
     if (@available(iOS 15.0, *)) {
         _tableView.sectionHeaderTopPadding = 0.0;
     }
+    _tableView.accessibilityIdentifier = @"callsearch.detail.historyTable";
     _tableView.translatesAutoresizingMaskIntoConstraints = NO;
     [_tableView registerClass:[NXInlineCallRowCell class] forCellReuseIdentifier:kNXInlineRowCellId];
 
@@ -328,6 +333,7 @@ static NSString * const kNXInlineRowCellId = @"NXInlineCallRowCell";
     _toggleButton = [UIButton buttonWithType:UIButtonTypeSystem];
     _toggleButton.titleLabel.font = [UIFont systemFontOfSize:14.0 weight:UIFontWeightMedium];
     [_toggleButton setTitleColor:[UIColor systemBlueColor] forState:UIControlStateNormal];
+    _toggleButton.accessibilityIdentifier = @"callsearch.detail.toggleExpand";
     _toggleButton.translatesAutoresizingMaskIntoConstraints = NO;
     [_toggleButton addTarget:self action:@selector(nx_toggleExpandTapped) forControlEvents:UIControlEventTouchUpInside];
     [_footerContainer addSubview:_toggleButton];

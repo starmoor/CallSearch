@@ -18,6 +18,7 @@ iOS 电话 App 增强插件，补全全量通话记录检索、永久保留、T9
 - **批量多选删除** — 原生「最近通话」只能单条左滑删除或全部清空；CallSearch 支持多选、滑动多选批量删除，以及按号码一键清理。
 - **拨号盘 T9 联想** — iOS 18 以下原生拨号盘不支持 T9 匹配；CallSearch 在输入数字时于拨号盘上方实时匹配通讯录与近期通话号码。
 - **双卡体验优化** — 原生列表对双卡信息展示有限且拔卡后易丢失标识；CallSearch 支持按号卡搜索与筛选，并在拔卡或换卡后仍可识别历史号卡。
+- **无障碍与自动化友好** — 核心交互控件补全 VoiceOver 语义标签、选中态与跨语言稳定的 `callsearch.*` 无障碍标识，兼顾读屏操作与无障碍自动化点击。
 
 ### 安装
 
@@ -89,6 +90,7 @@ Enhances the stock iOS Phone app with full-history call search, permanent retent
 - **Batch Multi-Select Delete** — Stock Recents only supports deleting one entry at a time (or clearing all); CallSearch adds multi-select and drag-select in Recents and Search, plus one-tap deletion of all calls for a number.
 - **Dialpad T9 Search** — Stock dialpad below iOS 18 lacks T9 matching; CallSearch shows matching contacts and recent numbers above the dialpad as you type.
 - **Dual-SIM Optimization** — Stock Recents shows minimal line info and loses labels once a SIM is removed; CallSearch adds line filtering and preserves historical line labels even after SIM removal.
+- **Accessibility & Automation Ready** — Key controls include VoiceOver labels, selection traits, and locale-independent `callsearch.*` accessibility identifiers for screen readers and UI automation.
 
 ### Installation
 

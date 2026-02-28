@@ -16,10 +16,12 @@
                                                                              style:UIBarButtonItemStylePlain
                                                                             target:self
                                                                             action:@selector(handleCancel)];
+    self.navigationItem.leftBarButtonItem.accessibilityIdentifier = @"callsearch.dateRange.cancel";
     self.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithTitle:NXLoc(@"确定", @"Apply")
                                                                               style:UIBarButtonItemStyleDone
                                                                              target:self
                                                                              action:@selector(handleConfirm)];
+    self.navigationItem.rightBarButtonItem.accessibilityIdentifier = @"callsearch.dateRange.apply";
 
     UIView *card = [[UIView alloc] init];
     card.backgroundColor = [UIColor secondarySystemGroupedBackgroundColor];
@@ -29,7 +31,11 @@
     [self.view addSubview:card];
 
     _startPicker = [self makeDatePickerWithDate:self.initialStartDate];
+    _startPicker.accessibilityIdentifier = @"callsearch.dateRange.startPicker";
+    _startPicker.accessibilityLabel = NXLoc(@"开始日期", @"Start Date");
     _endPicker = [self makeDatePickerWithDate:self.initialEndDate];
+    _endPicker.accessibilityIdentifier = @"callsearch.dateRange.endPicker";
+    _endPicker.accessibilityLabel = NXLoc(@"结束日期", @"End Date");
 
     UIView *row1 = [self makeRowWithTitle:NXLoc(@"开始日期", @"Start Date") picker:_startPicker];
     UIView *row2 = [self makeRowWithTitle:NXLoc(@"结束日期", @"End Date") picker:_endPicker];
