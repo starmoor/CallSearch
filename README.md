@@ -8,7 +8,6 @@ iOS 电话 App 增强插件，补全全量通话记录检索、永久保留、T9
 
 - **系统**：iOS 15.0+（iOS 17.2 实测通过）
 - **越狱**：roothide（`arm64e`）与 rootless（`arm64`）
-- **语言**：简体中文 / 英文（自动跟随系统）
 
 ### 功能
 
@@ -27,11 +26,7 @@ iOS 电话 App 增强插件，补全全量通话记录检索、永久保留、T9
 
 ### 命令行工具（CLI）
 
-安装插件后会在设备端同步安装 `/usr/local/bin/callsearch-cli`，与电话 App 共用底层归档与检索核心，适合脚本自动化与 AI Agent 直接调用：
-
-- **查询与统计**：`recent`、`search`（支持关键词、未接/呼出/呼入、号卡、日期范围）、`stats`、`sims`
-- **导出与维护**：`export`（JSON/CSV）、`doctor`（加 `--runtime` 可一并采集 `MobilePhone` 运行态 Hook/T9 快照）、`sync`、`delete`、`import`
-- **友好参数**：支持 `--json` 结构化输出、`--mask` 号码脱敏、`--dry-run` 演练；完整参数直接运行 `callsearch-cli --help` 查看。
+安装插件后自动附带 `/usr/local/bin/callsearch-cli`，与电话 App 共用底层核心，支持终端内检索、统计、导出、同步、删改及运行态诊断，提供 `--json` 结构化输出、`--mask` 号码脱敏与 `--dry-run` 演练，方便脚本自动化或直接交给 AI Agent 调用。完整用法运行 `callsearch-cli --help` 查看。
 
 ### 常见问题
 
@@ -99,11 +94,7 @@ Enhances the stock iOS Phone app with full-history call search, permanent retent
 
 ### CLI
 
-Installing the package also provides `/usr/local/bin/callsearch-cli`, sharing the same archive and search core as the Phone app for scripts and AI agents:
-
-- **Query & stats**: `recent`, `search` (query, direction scope, SIM, date range), `stats`, `sims`
-- **Export & maintenance**: `export` (JSON/CSV), `doctor` (pass `--runtime` to capture live `MobilePhone` hook/T9 diagnostics), `sync`, `delete`, `import`
-- **Automation-friendly flags**: `--json` structured output, `--mask` phone masking, and `--dry-run` previews; run `callsearch-cli --help` for full usage.
+Installing the package includes `/usr/local/bin/callsearch-cli`, sharing the same core as the Phone app for terminal search, stats, export, sync, batch management, and runtime diagnostics—with `--json`, `--mask`, and `--dry-run` ready for scripts and AI agents. Run `callsearch-cli --help` for full usage.
 
 ### FAQ
 
