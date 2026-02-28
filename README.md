@@ -1,6 +1,6 @@
 # CallSearch
 
-[English](#english)
+[English](#english) · [截图](#截图--screenshots)
 
 iOS 电话 App 增强插件，补全全量通话记录检索、永久保留、T9 拨号联想与双卡体验。
 
@@ -37,6 +37,8 @@ make clean package FINALPACKAGE=1 THEOS_PACKAGE_SCHEME=roothide   # 或 rootless
 
 ## English
 
+[Screenshots](#截图--screenshots)
+
 Enhances the stock iOS Phone app with full-history call search, permanent retention, T9 dialpad, and dual-SIM support.
 
 ### Compatibility
@@ -67,6 +69,10 @@ See [ARCHITECTURE.md](ARCHITECTURE.md) for developer documentation.
 export THEOS=~/theos-roothide
 make clean package FINALPACKAGE=1 THEOS_PACKAGE_SCHEME=roothide   # or rootless
 ```
+
+---
+
+## 截图 / Screenshots
 
 <p align="center">
   <img src="screenshots/search.jpg" width="280" alt="CallSearch Screenshot" />
