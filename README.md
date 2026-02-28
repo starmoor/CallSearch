@@ -24,6 +24,14 @@ iOS 电话 App 增强插件，补全全量通话记录检索、永久保留、T9
 - **Sileo / Zebra 源**：添加 `https://repo.rusti.cc/ios/`，按越狱类型安装 `CallSearch (roothide)` 或 `CallSearch (rootless)`。
 - **GitHub Releases**：前往 [Releases](https://github.com/starmoor/CallSearch/releases) 下载对应架构的 `.deb`。
 
+### 命令行工具（CLI）
+
+安装插件后会在设备端同步安装 `/usr/local/bin/callsearch-cli`，与电话 App 共用底层归档与检索核心，适合脚本自动化与 AI Agent 直接调用：
+
+- **查询与统计**：`recent`、`search`（支持关键词、未接/呼出/呼入、号卡、日期范围）、`stats`、`sims`
+- **导出与维护**：`export`（JSON/CSV）、`doctor`（加 `--runtime` 可一并采集 `MobilePhone` 运行态 Hook/T9 快照）、`sync`、`delete`、`import`
+- **友好参数**：支持 `--json` 结构化输出、`--mask` 号码脱敏、`--dry-run` 演练；完整参数直接运行 `callsearch-cli --help` 查看。
+
 ### 常见问题
 
 **Q：双卡 / 主副卡如何适配？改名、切换 eSIM 或拔卡后记录会乱吗？**
@@ -48,7 +56,7 @@ iOS 电话 App 增强插件，补全全量通话记录检索、永久保留、T9
 
 **Q：如何确认插件已正常注入或排查异常？**
 
-仓库自带真机诊断脚本，连接手机后可执行 `bash diag.sh`（首次未启动电话可用 `--launch`，查看近期日志可用 `--logs`），输出各 Hook 分组状态、归档与系统记录数、双卡信息及 T9 索引状态。
+在设备端直接运行 `callsearch-cli doctor --runtime --json`，即可查看数据库、归档状态以及 `MobilePhone` 运行态的 Hook 分组、双卡与 T9 索引快照。开发调试时也可在 Mac 端通过仓库自带的 `bash diag.sh`（支持 `--launch` / `--logs`）远程采集。
 
 ### 构建
 
@@ -87,6 +95,14 @@ Enhances the stock iOS Phone app with full-history call search, permanent retent
 - **Sileo / Zebra**: Add `https://repo.rusti.cc/ios/` and install `CallSearch (roothide)` or `CallSearch (rootless)`.
 - **GitHub Releases**: Download the `.deb` for your jailbreak from [Releases](https://github.com/starmoor/CallSearch/releases).
 
+### CLI
+
+Installing the package also provides `/usr/local/bin/callsearch-cli`, sharing the same archive and search core as the Phone app for scripts and AI agents:
+
+- **Query & stats**: `recent`, `search` (query, direction scope, SIM, date range), `stats`, `sims`
+- **Export & maintenance**: `export` (JSON/CSV), `doctor` (pass `--runtime` to capture live `MobilePhone` hook/T9 diagnostics), `sync`, `delete`, `import`
+- **Automation-friendly flags**: `--json` structured output, `--mask` phone masking, and `--dry-run` previews; run `callsearch-cli --help` for full usage.
+
 ### FAQ
 
 **Q: How is Dual-SIM handled? What happens if I rename a line, toggle an eSIM, or remove a SIM?**
@@ -111,7 +127,7 @@ No network requests or telemetry—everything stays local on-device. Neither reg
 
 **Q: How can I verify the tweak is active or inspect runtime state?**
 
-Run `bash diag.sh` (or `--launch` / `--logs`) from the repo to collect a live diagnostic snapshot covering hook groups, system vs. archive record counts, SIM state, and T9 index counts.
+Run `callsearch-cli doctor --runtime --json` on-device to inspect database/archive health alongside a live `MobilePhone` snapshot (hook groups, SIM state, and T9 index counts). During development, `bash diag.sh` (`--launch` / `--logs`) wraps this over SSH from macOS.
 
 ### Build
 

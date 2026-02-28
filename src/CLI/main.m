@@ -3,6 +3,7 @@
 #import "NXCallRecord.h"
 #import "NXCallHistoryEngine.h"
 #import "NXCallHistoryEngine_Private.h"
+#include <notify.h>
 #include <pwd.h>
 #include <stdio.h>
 #include <unistd.h>
@@ -18,7 +19,7 @@ static void NXPrintUsage(void) {
             "  callsearch-cli stats   --number PHONE_OR_ADDRESS [--json] [--mask]\n"
             "  callsearch-cli sims    [--json]\n"
             "  callsearch-cli export  [--format json|csv] [--output PATH] [--query TEXT] [--days N] [--mask]\n"
-            "  callsearch-cli doctor  [--json]\n"
+            "  callsearch-cli doctor  [--runtime] [--json]\n"
             "  callsearch-cli sync    [--json]\n"
             "  callsearch-cli delete  (--id UNIQUE_ID [--id ...] | --number PHONE) [--dry-run] [--yes] [--json]\n"
             "  callsearch-cli import  --input JSON_PATH [--dry-run] [--yes] [--json]\n");
@@ -202,6 +203,54 @@ static NSArray<NXCallRecord *> *NXRunSyncSearch(NXCallHistoryEngine *engine,
     return outResults;
 }
 
+static NSArray<NSString *> *NXFindRuntimeDiagSnapshotPaths(void) {
+    NSFileManager *fm = [NSFileManager defaultManager];
+    NSMutableArray<NSString *> *paths = [NSMutableArray array];
+    for (NSString *p in @[@"/tmp/nxcallsearch_diag.json", @"/private/tmp/nxcallsearch_diag.json"]) {
+        if ([fm fileExistsAtPath:p]) {
+            [paths addObject:p];
+        }
+    }
+    NSString *containersRoot = @"/private/var/mobile/Containers/Data/Application";
+    NSArray<NSString *> *apps = [fm contentsOfDirectoryAtPath:containersRoot error:nil];
+    for (NSString *appDir in apps) {
+        NSString *candidate = [[containersRoot stringByAppendingPathComponent:appDir]
+                               stringByAppendingPathComponent:@"tmp/nxcallsearch_diag.json"];
+        if ([fm fileExistsAtPath:candidate]) {
+            [paths addObject:candidate];
+        }
+    }
+    return paths;
+}
+
+static NSDictionary * _Nullable NXCollectRuntimeDiagSnapshot(NSString * _Nullable * _Nullable outPath) {
+    NSFileManager *fm = [NSFileManager defaultManager];
+    for (NSString *stale in NXFindRuntimeDiagSnapshotPaths()) {
+        [fm removeItemAtPath:stale error:nil];
+    }
+
+    notify_post("com.starmoor.callsearch.diag");
+
+    NSString *foundPath = nil;
+    for (int i = 0; i < 16; i++) {
+        usleep(50000);
+        NSArray<NSString *> *paths = NXFindRuntimeDiagSnapshotPaths();
+        if (paths.count > 0) {
+            foundPath = paths.firstObject;
+            break;
+        }
+    }
+    if (!foundPath) {
+        if (outPath) *outPath = nil;
+        return nil;
+    }
+    if (outPath) *outPath = foundPath;
+    NSData *data = [NSData dataWithContentsOfFile:foundPath];
+    if (!data) return nil;
+    id obj = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
+    return [obj isKindOfClass:[NSDictionary class]] ? obj : nil;
+}
+
 static void NXWaitMainSemaphore(dispatch_semaphore_t sem) {
     while (dispatch_semaphore_wait(sem, dispatch_time(DISPATCH_TIME_NOW, 10 * NSEC_PER_MSEC)) != 0) {
         [[NSRunLoop mainRunLoop] runMode:NSDefaultRunLoopMode beforeDate:[NSDate dateWithTimeIntervalSinceNow:0.01]];
@@ -230,6 +279,7 @@ int main(int argc, const char * argv[]) {
         BOOL mask = NO;
         BOOL dryRun = NO;
         BOOL yesFlag = NO;
+        BOOL runtimeFlag = NO;
         NSString *query = nil;
         NSString *scopeStr = @"all";
         NSString *simArg = nil;
@@ -253,6 +303,8 @@ int main(int argc, const char * argv[]) {
                 dryRun = YES;
             } else if ([arg isEqualToString:@"--yes"] || [arg isEqualToString:@"-y"]) {
                 yesFlag = YES;
+            } else if ([arg isEqualToString:@"--runtime"]) {
+                runtimeFlag = YES;
             } else if ([arg isEqualToString:@"--query"] && i + 1 < argc) {
                 query = [NSString stringWithUTF8String:argv[++i]];
             } else if ([arg isEqualToString:@"--scope"] && i + 1 < argc) {
@@ -413,7 +465,7 @@ int main(int argc, const char * argv[]) {
 
         if ([cmd isEqualToString:@"doctor"] || [cmd isEqualToString:@"sync"]) {
             NSFileManager *fm = [NSFileManager defaultManager];
-            NSDictionary *payload = @{
+            NSMutableDictionary *payload = [@{
                 @"command": cmd,
                 @"effectiveUID": @(geteuid()),
                 @"totalCount": @(engine.totalCount),
@@ -427,9 +479,16 @@ int main(int argc, const char * argv[]) {
                 @"systemDBExists": @([fm fileExistsAtPath:kNXCallHistoryDBPath]),
                 @"archiveDBPath": kNXArchivePrimaryPath,
                 @"archiveDBExists": @([fm fileExistsAtPath:kNXArchivePrimaryPath]),
-            };
+            } mutableCopy];
             if ([cmd isEqualToString:@"sync"]) {
                 NXPostCallHistoryDarwinChanged();
+            }
+            NSString *runtimeSnapPath = nil;
+            NSDictionary *runtimeSnap = nil;
+            if (runtimeFlag && [cmd isEqualToString:@"doctor"]) {
+                runtimeSnap = NXCollectRuntimeDiagSnapshot(&runtimeSnapPath);
+                payload[@"runtimeSnapshotPath"] = runtimeSnapPath ?: [NSNull null];
+                payload[@"runtimeSnapshot"] = runtimeSnap ?: [NSNull null];
             }
             if (jsonOut) {
                 NXWriteJSONObject(payload, YES);
@@ -443,6 +502,16 @@ int main(int argc, const char * argv[]) {
                        (unsigned int)geteuid());
                 if (engine.lastErrorMessage.length > 0) {
                     printf("LastError:  %s\n", engine.lastErrorMessage.UTF8String);
+                }
+                if (runtimeFlag && [cmd isEqualToString:@"doctor"]) {
+                    if (runtimeSnap) {
+                        printf("Runtime:    pid=%s | path=%s\n",
+                               [runtimeSnap[@"pid"] description].UTF8String,
+                               (runtimeSnapPath ?: @"").UTF8String);
+                        NXWriteJSONObject(runtimeSnap, YES);
+                    } else {
+                        printf("Runtime:    (no snapshot: MobilePhone may not be running)\n");
+                    }
                 }
             }
             return 0;
