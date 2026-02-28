@@ -26,9 +26,11 @@ nxcallsearch_FILES = \
 	src/Detail/NXInlineHistoryCardView.m \
 	src/Detail/NXContactCallHeaderViewController.m \
 	src/Detail/NXCallActionPresenter.m \
+	src/Detail/NXRecentsHookCoordinator.m \
 	src/MultiSelect/NXRecentsMultiSelectController.m \
 	src/T9/NXT9SearchEngine.m \
-	src/T9/NXT9OverlayView.m
+	src/T9/NXT9OverlayView.m \
+	src/T9/NXT9DialerCoordinator.m
 
 nxcallsearch_CFLAGS = -fobjc-arc -Wall -Isrc -Isrc/Core -Isrc/Search -Isrc/Detail -Isrc/MultiSelect -Isrc/T9
 nxcallsearch_FRAMEWORKS = UIKit Foundation Contacts ContactsUI
