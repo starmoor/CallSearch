@@ -24,6 +24,9 @@ extern NSNotificationName const NXCallHistoryDidChangeNotification;
 @property (nonatomic, copy, readonly, nullable) NSString *lastErrorMessage;
 @property (nonatomic, assign, readonly) BOOL isLoading;
 
+/// Thread-safe snapshot of currently cached records (empty if not loaded yet).
+@property (nonatomic, copy, readonly) NSArray<NXCallRecord *> *cachedRecords;
+
 + (instancetype)sharedEngine;
 
 - (void)reloadIfNeededWithCompletion:(nullable void (^)(NSUInteger totalCount, NSString * _Nullable errorMessage))completion;

@@ -1,5 +1,6 @@
 #import "NXCallHistoryEngine.h"
 #import "NXCallUtils.h"
+#import <os/lock.h>
 #import <sqlite3.h>
 #import <stdatomic.h>
 
@@ -19,10 +20,14 @@ FOUNDATION_EXPORT NSString * const kNXArchivePrimaryPath;
 @interface NXCallHistoryEngine () {
 @public
     dispatch_queue_t _engineQueue;
+    os_unfair_lock _recordsLock;
     NSArray<NXCallRecord *> *_records;
     NSDictionary<NSString *, NXContactInfo *> *_contactExactMap;
     NSDictionary<NSString *, NXContactInfo *> *_contactSuffix11Map;
     NSDictionary<NSString *, NXContactInfo *> *_contactSuffix8Map;
+    BOOL _contactsLoaded;
+    atomic_bool _contactsDirty;
+    BOOL _simIdentitiesLoaded;
     NSDictionary<NSString *, NXSIMIdentity *> *_simIdentityMap;
     NSArray<NXSIMIdentity *> *_activeSIMList;
     double _lastDBMtime;
@@ -41,6 +46,7 @@ FOUNDATION_EXPORT NSString * const kNXArchivePrimaryPath;
 
 + (double)mtimeForPath:(NSString *)path;
 + (nullable NSString *)normalizedUUIDString:(nullable id)raw;
+- (void)setCachedRecordsSnapshot:(NSArray<NXCallRecord *> *)records;
 - (nullable NXContactInfo *)resolveContactForAddress:(nullable NSString *)address normalizedDigits:(NSString *)digits;
 - (void)applySIMInfoToRecord:(NXCallRecord *)rec;
 - (void)loadSynchronouslyIfNeededForce:(BOOL)force;

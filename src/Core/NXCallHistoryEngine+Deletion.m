@@ -260,7 +260,7 @@ matchesDigitsKey:(nullable NSString *)targetDigitsKey
                                                                    lowerAddress:targetLowerAddress
                                                                       uniqueIds:matchedUniqueIds];
 
-        self->_records = remaining;
+        [self setCachedRecordsSnapshot:remaining];
         self.totalCount = remaining.count;
         if (self.systemCount >= sysDeleted) {
             self.systemCount -= sysDeleted;
@@ -309,7 +309,7 @@ matchesDigitsKey:(nullable NSString *)targetDigitsKey
                     [remaining addObject:rec];
                 }
             }
-            self->_records = remaining;
+            [self setCachedRecordsSnapshot:remaining];
             self.totalCount = remaining.count;
         }
         self->_lastDBMtime = [NXCallHistoryEngine mtimeForPath:kNXCallHistoryDBPath];
@@ -376,7 +376,7 @@ matchesDigitsKey:(nullable NSString *)targetDigitsKey
                 [remaining addObject:rec];
             }
         }
-        self->_records = remaining;
+        [self setCachedRecordsSnapshot:remaining];
         self.totalCount = remaining.count;
         if (self.systemCount >= sysDeleted) {
             self.systemCount -= sysDeleted;

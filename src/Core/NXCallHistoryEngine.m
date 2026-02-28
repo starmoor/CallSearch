@@ -30,6 +30,7 @@ NSNotificationName const NXCallHistoryDidChangeNotification = @"NXCallHistoryDid
     self = [super init];
     if (self) {
         _engineQueue = dispatch_queue_create("com.nx.callsearch.engine", DISPATCH_QUEUE_SERIAL);
+        _recordsLock = OS_UNFAIR_LOCK_INIT;
         _records = @[];
         _availableSIMs = @[];
         _activeSIMList = @[];
@@ -37,9 +38,36 @@ NSNotificationName const NXCallHistoryDidChangeNotification = @"NXCallHistoryDid
         _dataSourceDescription = NXLoc(@"未加载", @"Not loaded");
         _lastDBMtime = -1;
         _lastWALMtime = -1;
+        atomic_init(&_contactsDirty, false);
         atomic_init(&_searchGeneration, 0);
+        [[NSNotificationCenter defaultCenter] addObserver:self
+                                                 selector:@selector(nx_contactsDidChange)
+                                                     name:CNContactStoreDidChangeNotification
+                                                   object:nil];
     }
     return self;
+}
+
+- (void)dealloc {
+    [[NSNotificationCenter defaultCenter] removeObserver:self];
+}
+
+- (void)nx_contactsDidChange {
+    atomic_store_explicit(&_contactsDirty, true, memory_order_relaxed);
+}
+
+- (NSArray<NXCallRecord *> *)cachedRecords {
+    os_unfair_lock_lock(&_recordsLock);
+    NSArray<NXCallRecord *> *snapshot = _records;
+    os_unfair_lock_unlock(&_recordsLock);
+    return snapshot ?: @[];
+}
+
+- (void)setCachedRecordsSnapshot:(NSArray<NXCallRecord *> *)records {
+    NSArray<NXCallRecord *> *immutable = [records copy] ?: @[];
+    os_unfair_lock_lock(&_recordsLock);
+    _records = immutable;
+    os_unfair_lock_unlock(&_recordsLock);
 }
 
 #pragma mark - File Modification Helpers
@@ -130,6 +158,7 @@ NSNotificationName const NXCallHistoryDidChangeNotification = @"NXCallHistoryDid
         _contactExactMap = exactMap;
         _contactSuffix11Map = suffix11Map;
         _contactSuffix8Map = suffix8Map;
+        _contactsLoaded = YES;
     }
 }
 
@@ -252,6 +281,7 @@ NSNotificationName const NXCallHistoryDidChangeNotification = @"NXCallHistoryDid
 
     _simIdentityMap = map;
     _activeSIMList = activeList;
+    _simIdentitiesLoaded = YES;
 }
 
 - (void)applySIMInfoToRecord:(NXCallRecord *)rec {
@@ -328,14 +358,19 @@ NSNotificationName const NXCallHistoryDidChangeNotification = @"NXCallHistoryDid
 - (void)loadSynchronouslyIfNeededForce:(BOOL)force {
     double dbMtime = [NXCallHistoryEngine mtimeForPath:kNXCallHistoryDBPath];
     double walMtime = [NXCallHistoryEngine mtimeForPath:kNXCallHistoryWALPath];
+    BOOL contactsDirty = atomic_exchange_explicit(&_contactsDirty, false, memory_order_relaxed);
 
-    if (!force && _records.count > 0 && dbMtime == _lastDBMtime && walMtime == _lastWALMtime) {
+    if (!force && !contactsDirty && _records.count > 0 && dbMtime == _lastDBMtime && walMtime == _lastWALMtime) {
         return;
     }
 
     self.isLoading = YES;
-    [self loadContactsIfAuthorized];
-    [self loadSIMIdentities];
+    if (!_contactsLoaded || contactsDirty || force) {
+        [self loadContactsIfAuthorized];
+    }
+    if (!_simIdentitiesLoaded || force) {
+        [self loadSIMIdentities];
+    }
 
     NSString *sqliteErr = nil;
     NSString *sourceDesc = @"CallHistoryDB";
@@ -354,7 +389,7 @@ NSNotificationName const NXCallHistoryDidChangeNotification = @"NXCallHistoryDid
     NSArray<NXCallRecord *> *archived = [self syncAndLoadArchiveWithSystemRecords:systemRecords];
 
     if (archived != nil && (archived.count > 0 || systemRecords != nil)) {
-        _records = archived;
+        [self setCachedRecordsSnapshot:archived];
         _lastDBMtime = dbMtime;
         _lastWALMtime = walMtime;
         self.archiveEnabled = YES;
@@ -368,14 +403,14 @@ NSNotificationName const NXCallHistoryDidChangeNotification = @"NXCallHistoryDid
 
     self.archiveEnabled = NO;
     if (systemRecords.count > 0) {
-        _records = systemRecords;
+        [self setCachedRecordsSnapshot:systemRecords];
         _lastDBMtime = dbMtime;
         _lastWALMtime = walMtime;
         self.totalCount = systemRecords.count;
         self.dataSourceDescription = sourceDesc;
         self.lastErrorMessage = nil;
     } else if (systemRecords != nil) {
-        _records = @[];
+        [self setCachedRecordsSnapshot:@[]];
         _lastDBMtime = dbMtime;
         _lastWALMtime = walMtime;
         self.totalCount = 0;
@@ -402,6 +437,7 @@ NSNotificationName const NXCallHistoryDidChangeNotification = @"NXCallHistoryDid
 }
 
 + (BOOL)record:(NXCallRecord *)rec matchesTokens:(NSArray<NSString *> *)tokens digitTokens:(NSArray<NSString *> *)digitTokens {
+    [rec ensureSearchIndex];
     for (NSUInteger i = 0; i < tokens.count; i++) {
         NSString *token = tokens[i];
         NSString *digits = digitTokens[i];

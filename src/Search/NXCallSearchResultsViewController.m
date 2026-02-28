@@ -262,7 +262,17 @@ static NSString * const kCellIdentifier = @"NXCallResultCell";
         [weakSelf nx_deleteSelectedIndexPaths:sortedDescIndexPaths];
     };
 
-    [_spinner startAnimating];
+    NSArray<NXCallRecord *> *cached = [NXCallHistoryEngine sharedEngine].cachedRecords;
+    if (cached.count > 0) {
+        _results = cached;
+        _statusLabel.text = [NSString stringWithFormat:NXLoc(@"%lu / %lu 条", @"%lu / %lu"),
+                             (unsigned long)cached.count,
+                             (unsigned long)cached.count];
+        _selectButton.enabled = YES;
+        [self nx_refreshSIMFilterButton];
+    } else {
+        [_spinner startAnimating];
+    }
 }
 
 - (void)setEditing:(BOOL)editing animated:(BOOL)animated {
@@ -410,8 +420,8 @@ static NSString * const kCellIdentifier = @"NXCallResultCell";
     }];
 }
 
-- (void)viewDidAppear:(BOOL)animated {
-    [super viewDidAppear:animated];
+- (void)viewWillAppear:(BOOL)animated {
+    [super viewWillAppear:animated];
     if (!self.didAutoFocus) {
         self.didAutoFocus = YES;
         [self.searchField becomeFirstResponder];

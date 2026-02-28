@@ -288,7 +288,6 @@
         rec.simUUID = simUUID;
         [self applySIMInfoToRecord:rec];
 
-        [rec buildSearchIndex];
         [results addObject:rec];
     }
 
@@ -407,7 +406,6 @@
         rec.simUUID = simUUID;
         [self applySIMInfoToRecord:rec];
 
-        [rec buildSearchIndex];
         [results addObject:rec];
     }
 
@@ -473,10 +471,14 @@
         if (rc == SQLITE_OK && db) {
             sqlite3_busy_timeout(db, 1500);
             if (sqlite3_exec(db, schemaSQL, NULL, NULL, NULL) == SQLITE_OK) {
-                // Smoothly migrate existing archive DBs lacking dual-SIM columns
-                sqlite3_exec(db, "ALTER TABLE nx_call_archive ADD COLUMN sim_uuid TEXT;", NULL, NULL, NULL);
-                sqlite3_exec(db, "ALTER TABLE nx_call_archive ADD COLUMN sim_label TEXT;", NULL, NULL, NULL);
-                sqlite3_exec(db, "ALTER TABLE nx_call_archive ADD COLUMN sim_short_label TEXT;", NULL, NULL, NULL);
+                static BOOL schemaMigrated = NO;
+                if (!schemaMigrated) {
+                    // Smoothly migrate existing archive DBs lacking dual-SIM columns
+                    sqlite3_exec(db, "ALTER TABLE nx_call_archive ADD COLUMN sim_uuid TEXT;", NULL, NULL, NULL);
+                    sqlite3_exec(db, "ALTER TABLE nx_call_archive ADD COLUMN sim_label TEXT;", NULL, NULL, NULL);
+                    sqlite3_exec(db, "ALTER TABLE nx_call_archive ADD COLUMN sim_short_label TEXT;", NULL, NULL, NULL);
+                    schemaMigrated = YES;
+                }
                 return db;
             }
         }
@@ -494,7 +496,43 @@
     }
 
     if (systemRecords.count > 0) {
-        if (sqlite3_exec(db, "BEGIN IMMEDIATE;", NULL, NULL, NULL) == SQLITE_OK) {
+        // Read existing archive keys/metadata so we only write new or updated rows
+        NSMutableDictionary<NSString *, NSNumber *> *existingDuration = [NSMutableDictionary dictionaryWithCapacity:systemRecords.count];
+        NSMutableSet<NSString *> *hasSIMSet = [NSMutableSet set];
+        NSMutableSet<NSString *> *hasLocSet = [NSMutableSet set];
+        sqlite3_stmt *checkStmt = NULL;
+        if (sqlite3_prepare_v2(db, "SELECT unique_key, COALESCE(duration, 0), sim_uuid, location FROM nx_call_archive;", -1, &checkStmt, NULL) == SQLITE_OK) {
+            while (sqlite3_step(checkStmt) == SQLITE_ROW) {
+                NSString *key = [NXCallHistoryEngine stringFromSQLiteStatement:checkStmt column:0];
+                if (key.length == 0) continue;
+                existingDuration[key] = @(sqlite3_column_double(checkStmt, 1));
+                if (sqlite3_column_type(checkStmt, 2) != SQLITE_NULL && sqlite3_column_bytes(checkStmt, 2) > 0) {
+                    [hasSIMSet addObject:key];
+                }
+                if (sqlite3_column_type(checkStmt, 3) != SQLITE_NULL && sqlite3_column_bytes(checkStmt, 3) > 0) {
+                    [hasLocSet addObject:key];
+                }
+            }
+            sqlite3_finalize(checkStmt);
+        }
+
+        NSMutableArray<NXCallRecord *> *toUpsert = [NSMutableArray array];
+        for (NXCallRecord *rec in systemRecords) {
+            double zdate = rec.date ? rec.date.timeIntervalSinceReferenceDate : 0.0;
+            NSString *uKey = rec.uniqueId.length > 0
+                ? rec.uniqueId
+                : [NSString stringWithFormat:@"%.3f_%@_%ld", zdate, rec.address ?: @"", (long)rec.direction];
+            NSNumber *prevDur = existingDuration[uKey];
+            BOOL needsWrite = (!prevDur) ||
+                              (rec.duration > prevDur.doubleValue + 0.01) ||
+                              (rec.simUUID.length > 0 && ![hasSIMSet containsObject:uKey]) ||
+                              (rec.location.length > 0 && ![hasLocSet containsObject:uKey]);
+            if (needsWrite) {
+                [toUpsert addObject:rec];
+            }
+        }
+
+        if (toUpsert.count > 0 && sqlite3_exec(db, "BEGIN IMMEDIATE;", NULL, NULL, NULL) == SQLITE_OK) {
             const char *upsertSQL =
                 "INSERT INTO nx_call_archive "
                 "(unique_key, z_pk, unique_id, z_date, duration, address, db_name, direction, is_video, location, service_provider, sim_uuid, sim_label, sim_short_label) "
@@ -509,7 +547,7 @@
 
             sqlite3_stmt *stmt = NULL;
             if (sqlite3_prepare_v2(db, upsertSQL, -1, &stmt, NULL) == SQLITE_OK) {
-                for (NXCallRecord *rec in systemRecords) {
+                for (NXCallRecord *rec in toUpsert) {
                     double zdate = rec.date ? rec.date.timeIntervalSinceReferenceDate : 0.0;
                     NSString *uKey = rec.uniqueId.length > 0
                         ? rec.uniqueId
@@ -588,7 +626,6 @@
             rec.simShortLabel = [NXCallHistoryEngine stringFromSQLiteStatement:qStmt column:12];
             [self applySIMInfoToRecord:rec];
 
-            [rec buildSearchIndex];
             [archived addObject:rec];
         }
         sqlite3_finalize(qStmt);

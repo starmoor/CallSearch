@@ -440,6 +440,7 @@ static void NXInstallRecentsMultiSelectDelegates(Class cls) {
 - (void)viewWillAppear:(BOOL)animated {
     %orig;
     NXAttachSearchHeaderIfNeeded(self);
+    [[NXCallHistoryEngine sharedEngine] reloadIfNeededWithCompletion:nil];
     NXRecentsMultiSelectController *multi = [NXRecentsMultiSelectController controllerForRecentsViewController:self];
     [multi attachToTableViewIfNeeded:NXTableViewForController(self)];
     [multi handleViewWillAppear];

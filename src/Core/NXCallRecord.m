@@ -1,6 +1,11 @@
 #import "NXCallRecord.h"
 #import "NXCallUtils.h"
 #import <dlfcn.h>
+#import <time.h>
+
+@interface NXCallRecord ()
+@property (nonatomic, assign, readwrite) BOOL searchIndexBuilt;
+@end
 
 @implementation NXCallRecord
 
@@ -230,15 +235,22 @@
     *outInitials = initials;
 }
 
-+ (NSDateFormatter *)indexDateFormatter {
-    static NSDateFormatter *formatter = nil;
-    static dispatch_once_t onceToken;
-    dispatch_once(&onceToken, ^{
-        formatter = [[NSDateFormatter alloc] init];
-        formatter.locale = [NSLocale localeWithLocaleIdentifier:@"zh_CN"];
-        formatter.dateFormat = @"yyyy-MM-dd yyyy/MM/dd MM月dd日";
-    });
-    return formatter;
++ (NSString *)fastDateSearchTextForDate:(NSDate *)date {
+    time_t t = (time_t)[date timeIntervalSince1970];
+    struct tm local;
+    if (localtime_r(&t, &local) == NULL) {
+        return @"";
+    }
+    int year = local.tm_year + 1900;
+    int mon = local.tm_mon + 1;
+    int day = local.tm_mday;
+    char buf[64];
+    int len = snprintf(buf, sizeof(buf), "%04d-%02d-%02d %04d/%02d/%02d %02d\xe6\x9c\x88%02d\xe6\x97\xa5",
+                       year, mon, day, year, mon, day, mon, day);
+    if (len <= 0) {
+        return @"";
+    }
+    return [[NSString alloc] initWithBytes:buf length:(NSUInteger)len encoding:NSUTF8StringEncoding] ?: @"";
 }
 
 - (BOOL)isStandardVoiceService {
@@ -332,6 +344,12 @@
     return [NSURL URLWithString:[NSString stringWithFormat:@"sms:%@", encoded ?: address]];
 }
 
+- (void)ensureSearchIndex {
+    if (!self.searchIndexBuilt) {
+        [self buildSearchIndex];
+    }
+}
+
 - (void)buildSearchIndex {
     if (!self.normalizedDigits) {
         self.normalizedDigits = [NXCallRecord normalizeDigits:self.address];
@@ -380,12 +398,11 @@
     }
 
     if (self.date) {
-        @synchronized ([NXCallRecord class]) {
-            self.dateSearchText = [[[NXCallRecord indexDateFormatter] stringFromDate:self.date] lowercaseString];
-        }
+        self.dateSearchText = [NXCallRecord fastDateSearchTextForDate:self.date];
     } else {
         self.dateSearchText = @"";
     }
+    self.searchIndexBuilt = YES;
 }
 
 @end

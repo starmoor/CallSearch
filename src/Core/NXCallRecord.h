@@ -36,7 +36,8 @@ typedef NS_ENUM(NSInteger, NXCallSearchScope) {
 @property (nonatomic, assign) NXCallDirection direction;
 @property (nonatomic, assign) BOOL isVideo;
 
-// Precomputed lowercase search fields
+// Precomputed lowercase search fields (built lazily on first text search)
+@property (nonatomic, assign, readonly) BOOL searchIndexBuilt;
 @property (nonatomic, copy) NSString *searchableText;
 @property (nonatomic, copy) NSString *pinyinFull;
 @property (nonatomic, copy) NSString *pinyinInitials;
@@ -55,6 +56,7 @@ typedef NS_ENUM(NSInteger, NXCallSearchScope) {
 - (NSString *)formattedDuration;
 + (nullable NSURL *)dialURLForAddress:(nullable NSString *)address isVideo:(BOOL)isVideo;
 + (nullable NSURL *)smsURLForAddress:(nullable NSString *)address;
+- (void)ensureSearchIndex;
 - (void)buildSearchIndex;
 
 @end
