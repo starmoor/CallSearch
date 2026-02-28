@@ -27,21 +27,27 @@ iOS 电话 App 增强插件，补全全量通话记录检索、永久保留、T9
 ### 常见问题
 
 **Q：双卡 / 主副卡如何适配？改名、切换 eSIM 或拔卡后记录会乱吗？**
+
 会同时读取系统通话库中的 `ZLOCALPARTICIPANTUUID` 与 `ZOUTGOINGLOCALPARTICIPANTUUID`，并与 `TUCallProviderManager` 的活跃号卡做优先回退匹配，再将 `sim_uuid`、号卡全称与简称同步写入本地永久归档库 `nx_call_archive.sqlite`。运行期间修改号卡名称或切换 eSIM 时会自动刷新标签并回写归档；即使之后移除实体卡或停用 eSIM，历史记录的号卡徽标与筛选依然可识别。当某张历史号卡的记录被全部删除后，筛选状态也会自动重置回全部号卡。
 
 **Q：记录攒到几千甚至上万条，滚动列表和搜索会不会卡顿？**
+
 不会。原生「最近通话」列表仅挂载了固定高度的搜索入口与 O(1) 集合缓存的拖拽多选手势；搜索结果列表与联系人详情卡片均采用固定行高虚拟化 `UITableView`，滚动时不触发逐行 AutoLayout 动态算高。带关键词滚动时会对分词结果做缓存，未命中高亮的行直接走纯文本渲染；搜索本身在后台串行队列异步执行并支持新输入实时中止旧查询，重载时会复用未变更记录的拼音索引，冷启动后也会按 256 条分块低优先级后台预热。
 
 **Q：永久保留记录会破坏系统原库吗？删除的通话记录会不会“复活”？**
+
 不会修改苹果原生 `CallHistory.storedata` 的表结构。永久保留由两部分协作完成：`nxcallkeep` 阻止 `CallHistorySyncHelper` 自动裁剪旧记录，`nxcallsearch` 额外维护独立的本地归档库 `nx_call_archive.sqlite`。删除记录时会同时清理系统库与归档库，并加入 30 秒删除墓碑窗口，防止系统异步落盘期间把刚删掉的记录重新同步回来。
 
 **Q：拨号盘 T9 联想支持中文多音字姓氏和陌生号码吗？**
+
 支持。T9 索引同时覆盖通讯录联系人与通话记录中的陌生号码，支持全拼、首字母、音节前缀与号码子串匹配，并内置常见中文多音姓氏映射（如曾、单、解、仇、区、查、重、乐、柏、盖、朴、翟、缪等），避免系统拼音转换误读导致搜不到。
 
 **Q：插件是否联网或上传隐私数据？卸载后会删除通话记录吗？**
+
 完全离线运行，无任何网络请求与数据上报，归档数据库仅保存在本机 `/private/var/mobile/Library/CallHistoryDB/nx_call_archive.sqlite`。无论是常规卸载还是 `apt purge`，卸载脚本仅清理临时诊断文件，不会删除系统原生通话库，也不会自动删除 `nx_call_archive.sqlite`，日后重装可直接恢复历史归档；若确认不再需要，可手动删除该文件。需要注意：卸载后 `nxcallkeep` 不再阻止系统自动裁剪，原生「最近通话」会恢复 iOS 默认约 1000 条的上限，超出上限的更早记录会被系统从原生列表裁掉，但仍完整保存在归档库中。
 
 **Q：如何确认插件已正常注入或排查异常？**
+
 仓库自带真机诊断脚本，连接手机后可执行 `bash diag.sh`（首次未启动电话可用 `--launch`，查看近期日志可用 `--logs`），输出各 Hook 分组状态、归档与系统记录数、双卡信息及 T9 索引状态。
 
 ### 构建
@@ -84,21 +90,27 @@ Enhances the stock iOS Phone app with full-history call search, permanent retent
 ### FAQ
 
 **Q: How is Dual-SIM handled? What happens if I rename a line, toggle an eSIM, or remove a SIM?**
+
 CallSearch reads both `ZLOCALPARTICIPANTUUID` and `ZOUTGOINGLOCALPARTICIPANTUUID`, resolves them against active `TUCallProviderManager` lines with fallback matching, and persists `sim_uuid`, line label, and short label into the local `nx_call_archive.sqlite` archive. Line renames and eSIM changes refresh automatically and sync back to the archive; removed SIMs keep their saved labels for badges and filtering, and stale line filters reset automatically if all calls for a removed line are deleted.
 
 **Q: Does scrolling or searching lag with thousands of archived calls?**
+
 No. Stock Recents only receives a fixed-height search header and an O(1)-cached drag-select gesture. Both Search results and Contact Detail cards use virtualized `UITableView` instances with fixed row heights to avoid per-cell AutoLayout height solving while scrolling. Search query tokens are cached across cells with a plain-text fast path when unmatched; queries run asynchronously on a background serial queue with generation-based cancellation, reuse existing Pinyin indexes across reloads, and warm up cold-start indexes in low-priority chunks of 256 records.
 
 **Q: Does permanent retention alter the stock database, and can deleted calls reappear?**
+
 The stock `CallHistory.storedata` schema is never modified. `nxcallkeep` prevents `CallHistorySyncHelper` from auto-pruning old entries, while `nxcallsearch` syncs records into a separate `nx_call_archive.sqlite` file. Deletions remove entries from both stores and apply a 30-second in-memory tombstone window so delayed system writes do not resurrect just-deleted calls.
 
 **Q: Does T9 dialpad search support polyphonic Chinese surnames and unknown numbers?**
+
 Yes. The T9 index covers both Contacts and unknown numbers from call history, matching full Pinyin, initials, syllable prefixes, and phone substrings, plus a built-in polyphonic Chinese surname map so common surnames like 曾, 单, 解, 仇, 区, 查, 重, 乐, 柏, 盖, 朴, 翟, and 缪 match accurately.
 
 **Q: Does CallSearch send any data over the network? Will uninstalling delete my call history?**
+
 No network requests or telemetry—everything stays local on-device. Neither regular removal nor `apt purge` deletes your stock call database or the local archive at `/private/var/mobile/Library/CallHistoryDB/nx_call_archive.sqlite` (the maintainer script only removes temporary diagnostic files), so reinstalling restores your archived calls immediately, or you can delete the archive file manually if no longer needed. Note that once uninstalled, `nxcallkeep` stops blocking `CallHistorySyncHelper`, so stock Recents resumes iOS's ~1,000-entry pruning while older entries remain intact inside `nx_call_archive.sqlite`.
 
 **Q: How can I verify the tweak is active or inspect runtime state?**
+
 Run `bash diag.sh` (or `--launch` / `--logs`) from the repo to collect a live diagnostic snapshot covering hook groups, system vs. archive record counts, SIM state, and T9 index counts.
 
 ### Build
