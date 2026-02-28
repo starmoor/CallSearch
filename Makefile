@@ -39,3 +39,11 @@ nxcallkeep_CFLAGS = -fobjc-arc -Wall
 nxcallkeep_FRAMEWORKS = Foundation
 
 include $(THEOS_MAKE_PATH)/tweak.mk
+
+before-package::
+	@if [ "$(THEOS_PACKAGE_SCHEME)" = "rootless" ]; then \
+		sed -e 's/^Package: com\.starmoor\.callsearch\.roothide$$/Package: com.starmoor.callsearch.rootless/' \
+		    -e 's/^Name: CallSearch (roothide)$$/Name: CallSearch (rootless)/' \
+		    "$(THEOS_STAGING_DIR)/DEBIAN/control" > "$(THEOS_STAGING_DIR)/DEBIAN/control.tmp" \
+		  && mv "$(THEOS_STAGING_DIR)/DEBIAN/control.tmp" "$(THEOS_STAGING_DIR)/DEBIAN/control"; \
+	fi
