@@ -13,8 +13,24 @@ BOOL NXIsChineseLocale(void) {
     return isZh;
 }
 
+BOOL NXIsRussianLocale(void) {
+    static BOOL isRu = NO;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        NSString *lang = [NSLocale preferredLanguages].firstObject.lowercaseString ?: @"";
+        isRu = [lang hasPrefix:@"ru"];
+    });
+    return isRu;
+}
+
 NSString *NXLoc(NSString *zh, NSString *en) {
     return NXIsChineseLocale() ? zh : en;
+}
+
+NSString *NXLoc3(NSString *zh, NSString *en, NSString *ru) {
+    if (NXIsChineseLocale()) return zh;
+    if (NXIsRussianLocale()) return ru;
+    return en;
 }
 
 NSString *NXUnknownNumberTitle(void) {

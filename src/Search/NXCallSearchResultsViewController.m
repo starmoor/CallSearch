@@ -106,6 +106,17 @@ static NSString * const kCellIdentifier = @"NXCallResultCell";
     [_searchField addTarget:self action:@selector(nx_searchTextChanged) forControlEvents:UIControlEventEditingChanged];
     [pillBox addSubview:_searchField];
 
+    UIButton *aboutButton = [UIButton buttonWithType:UIButtonTypeSystem];
+    UIImageSymbolConfiguration *infoCfg = [UIImageSymbolConfiguration configurationWithPointSize:17 weight:UIImageSymbolWeightRegular];
+    [aboutButton setImage:[UIImage systemImageNamed:@"info.circle" withConfiguration:infoCfg] forState:UIControlStateNormal];
+    aboutButton.tintColor = [UIColor secondaryLabelColor];
+    aboutButton.accessibilityLabel = NXLoc3(@"关于 CallSearch", @"About CallSearch", @"О CallSearch");
+    aboutButton.translatesAutoresizingMaskIntoConstraints = NO;
+    [aboutButton setContentCompressionResistancePriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
+    [aboutButton setContentHuggingPriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
+    [aboutButton addTarget:self action:@selector(nx_aboutTapped) forControlEvents:UIControlEventTouchUpInside];
+    [_topContainer addSubview:aboutButton];
+
     UIButton *cancelButton = [UIButton buttonWithType:UIButtonTypeSystem];
     [cancelButton setTitle:NXLoc(@"取消", @"Cancel") forState:UIControlStateNormal];
     cancelButton.titleLabel.font = [UIFont systemFontOfSize:16 weight:UIFontWeightRegular];
@@ -215,7 +226,12 @@ static NSString * const kCellIdentifier = @"NXCallResultCell";
         [_searchField.topAnchor constraintEqualToAnchor:pillBox.topAnchor],
         [_searchField.bottomAnchor constraintEqualToAnchor:pillBox.bottomAnchor],
 
-        [cancelButton.leadingAnchor constraintEqualToAnchor:pillBox.trailingAnchor constant:12.0],
+        [aboutButton.leadingAnchor constraintEqualToAnchor:pillBox.trailingAnchor constant:8.0],
+        [aboutButton.centerYAnchor constraintEqualToAnchor:pillBox.centerYAnchor],
+        [aboutButton.widthAnchor constraintEqualToConstant:28.0],
+        [aboutButton.heightAnchor constraintEqualToConstant:28.0],
+
+        [cancelButton.leadingAnchor constraintEqualToAnchor:aboutButton.trailingAnchor constant:8.0],
         [cancelButton.trailingAnchor constraintEqualToAnchor:_topContainer.trailingAnchor constant:-16.0],
         [cancelButton.centerYAnchor constraintEqualToAnchor:pillBox.centerYAnchor],
 
@@ -430,6 +446,30 @@ static NSString * const kCellIdentifier = @"NXCallResultCell";
 }
 
 #pragma mark - Search Actions
+
+- (void)nx_aboutTapped {
+    NSString *title = NXLoc3(@"关于 CallSearch", @"About CallSearch", @"О CallSearch");
+    NSString *message = NXLoc3(
+        @"版本：1.1.0\n作者：starmoor\n协议：MIT\nGitHub：https://github.com/starmoor/CallSearch",
+        @"Version: 1.1.0\nAuthor: starmoor\nLicense: MIT\nGitHub: https://github.com/starmoor/CallSearch",
+        @"Версия: 1.1.0\nАвтор: starmoor\nЛицензия: MIT\nGitHub: https://github.com/starmoor/CallSearch"
+    );
+    UIAlertController *alert = [UIAlertController alertControllerWithTitle:title
+                                                                   message:message
+                                                            preferredStyle:UIAlertControllerStyleAlert];
+    [alert addAction:[UIAlertAction actionWithTitle:NXLoc3(@"打开 GitHub", @"Open GitHub", @"Открыть GitHub")
+                                              style:UIAlertActionStyleDefault
+                                            handler:^(__unused UIAlertAction *action) {
+        NSURL *url = [NSURL URLWithString:@"https://github.com/starmoor/CallSearch"];
+        if (url) {
+            [[UIApplication sharedApplication] openURL:url options:@{} completionHandler:nil];
+        }
+    }]];
+    [alert addAction:[UIAlertAction actionWithTitle:NXLoc3(@"好", @"OK", @"ОК")
+                                              style:UIAlertActionStyleCancel
+                                            handler:nil]];
+    [self presentViewController:alert animated:YES completion:nil];
+}
 
 - (void)nx_cancelTapped {
     [self.searchField resignFirstResponder];
