@@ -75,7 +75,6 @@ Enhances the stock iOS Phone app with full-history call search, permanent retent
 
 - **iOS**: 15.0+ (tested on iOS 17.2)
 - **Jailbreak**: roothide (`arm64e`) & rootless (`arm64`)
-- **Language**: English & Simplified Chinese
 
 ### Features
 
