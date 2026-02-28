@@ -18,7 +18,7 @@ if [ -z "$NOTIFY" ]; then
   exit 0
 fi
 rm -f /tmp/nxcallsearch_diag.json /private/tmp/nxcallsearch_diag.json 2>/dev/null || true
-find /private/var/mobile/Containers/Data/Application -maxdepth 3 -name "nxcallsearch_diag.json" -delete 2>/dev/null || true
+find /private/var/mobile/Containers/Data/Application -maxdepth 4 -name "nxcallsearch_diag.json" -delete 2>/dev/null || true
 
 "$NOTIFY" -p com.starmoor.callsearch.diag 2>/dev/null || true
 sleep 0.6
@@ -28,7 +28,7 @@ for p in /tmp/nxcallsearch_diag.json /private/tmp/nxcallsearch_diag.json; do
   if [ -f "$p" ]; then SNAP="$p"; break; fi
 done
 if [ -z "$SNAP" ]; then
-  SNAP=$(find /private/var/mobile/Containers/Data/Application -maxdepth 3 -name "nxcallsearch_diag.json" 2>/dev/null | head -n 1 || true)
+  SNAP=$(find /private/var/mobile/Containers/Data/Application -maxdepth 4 -name "nxcallsearch_diag.json" 2>/dev/null | head -n 1 || true)
 fi
 
 if [ -n "$SNAP" ] && [ -f "$SNAP" ]; then
