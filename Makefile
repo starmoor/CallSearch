@@ -54,3 +54,7 @@ before-package::
 		    "$(THEOS_STAGING_DIR)/DEBIAN/control" > "$(THEOS_STAGING_DIR)/DEBIAN/control.tmp" \
 		  && mv "$(THEOS_STAGING_DIR)/DEBIAN/control.tmp" "$(THEOS_STAGING_DIR)/DEBIAN/control"; \
 	fi
+
+.PHONY: test
+test:
+	@zsh tests/run_tests.sh

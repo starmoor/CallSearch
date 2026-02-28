@@ -1,8 +1,7 @@
 #import "NXT9SearchEngine.h"
-#import "NXCallUtils.h"
+#import "NXCallCoreUtils.h"
 #import "NXCallHistoryEngine.h"
 #import "NXCallRecord.h"
-#import "NXCallDiag.h"
 #import <Contacts/Contacts.h>
 #import <stdatomic.h>
 

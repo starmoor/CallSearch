@@ -434,10 +434,13 @@
 }
 
 - (nullable sqlite3 *)openArchiveDatabase {
-    NSArray<NSString *> *candidates = @[kNXArchivePrimaryPath];
-    NSString *fallback = [NXCallHistoryEngine fallbackArchivePath];
-    if (fallback.length > 0) {
-        candidates = @[kNXArchivePrimaryPath, fallback];
+    NSArray<NSString *> *candidates = nil;
+    NSString *overridePath = [NSProcessInfo processInfo].environment[@"NX_CALLSEARCH_ARCHIVE_PATH"];
+    if (overridePath.length > 0) {
+        candidates = @[overridePath];
+    } else {
+        NSString *fallback = [NXCallHistoryEngine fallbackArchivePath];
+        candidates = (fallback.length > 0) ? @[kNXArchivePrimaryPath, fallback] : @[kNXArchivePrimaryPath];
     }
 
     static os_unfair_lock schemaLock = OS_UNFAIR_LOCK_INIT;
@@ -468,13 +471,14 @@
         NSString *dir = [path stringByDeletingLastPathComponent];
         [[NSFileManager defaultManager] createDirectoryAtPath:dir withIntermediateDirectories:YES attributes:nil error:nil];
 
+        BOOL fileExisted = [[NSFileManager defaultManager] fileExistsAtPath:path];
         sqlite3 *db = NULL;
         int rc = sqlite3_open_v2(path.UTF8String, &db, SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE, NULL);
         if (rc == SQLITE_OK && db) {
             sqlite3_busy_timeout(db, 1500);
 
             os_unfair_lock_lock(&schemaLock);
-            BOOL alreadyInit = [initializedPaths containsObject:path];
+            BOOL alreadyInit = fileExisted && [initializedPaths containsObject:path];
             os_unfair_lock_unlock(&schemaLock);
 
             if (alreadyInit) {

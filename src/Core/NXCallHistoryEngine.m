@@ -521,15 +521,18 @@ NSNotificationName const NXCallHistoryDidChangeNotification = @"NXCallHistoryDid
     }
 
     NSString *sqliteErr = nil;
-    NSString *sourceDesc = @"CallHistoryDB";
-    NSArray<NXCallRecord *> *systemRecords = [self loadFromSQLiteWithError:&sqliteErr];
-
     NSString *chErr = nil;
-    if (systemRecords.count == 0) {
-        NSArray<NXCallRecord *> *fallback = [self loadFromCHManagerWithError:&chErr];
-        if (fallback.count > 0) {
-            systemRecords = fallback;
-            sourceDesc = @"CHManager";
+    NSString *sourceDesc = @"CallHistoryDB";
+    NSArray<NXCallRecord *> *systemRecords = nil;
+    BOOL archiveOverride = ([NSProcessInfo processInfo].environment[@"NX_CALLSEARCH_ARCHIVE_PATH"].length > 0);
+    if (!archiveOverride) {
+        systemRecords = [self loadFromSQLiteWithError:&sqliteErr];
+        if (systemRecords.count == 0) {
+            NSArray<NXCallRecord *> *fallback = [self loadFromCHManagerWithError:&chErr];
+            if (fallback.count > 0) {
+                systemRecords = fallback;
+                sourceDesc = @"CHManager";
+            }
         }
     }
 
