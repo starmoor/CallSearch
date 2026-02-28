@@ -3,6 +3,7 @@
 
 #import <UIKit/UIKit.h>
 #import <objc/runtime.h>
+#import "NXCallDiag.h"
 #import "NXT9DialerCoordinator.h"
 
 @interface DialerController : UIViewController
@@ -121,14 +122,22 @@
 
 %ctor {
     @autoreleasepool {
-        if (objc_getClass("DialerController") != Nil) {
+        NXCallDiagInstallIfNeeded();
+        BOOL hasDialer = (objc_getClass("DialerController") != Nil);
+        BOOL hasLCD = (objc_getClass("PHHandsetDialerLCDView") != Nil);
+        BOOL hasTextField = (objc_getClass("PHLCDViewTextField") != Nil);
+        if (hasDialer) {
             %init(NXT9DialerHook);
         }
-        if (objc_getClass("PHHandsetDialerLCDView") != Nil) {
+        if (hasLCD) {
             %init(NXT9LCDHook);
         }
-        if (objc_getClass("PHLCDViewTextField") != Nil) {
+        if (hasTextField) {
             %init(NXT9LCDTextFieldHook);
         }
+        NXCallDiagRecordHookGroup(@"NXT9DialerHook", hasDialer);
+        NXCallDiagRecordHookGroup(@"NXT9LCDHook", hasLCD);
+        NXCallDiagRecordHookGroup(@"NXT9LCDTextFieldHook", hasTextField);
+        NXCallLog(@"T9 ctor: dialer=%d lcd=%d textField=%d", hasDialer, hasLCD, hasTextField);
     }
 }

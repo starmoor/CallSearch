@@ -1,8 +1,18 @@
 #import <Foundation/Foundation.h>
 #import <objc/runtime.h>
+#import <os/log.h>
 
 @interface CallHistoryDBPrivacyPruner : NSObject
 @end
+
+static os_log_t NXCallKeepLog(void) {
+    static os_log_t sLog = nil;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        sLog = os_log_create("com.starmoor.callsearch", "CallKeep");
+    });
+    return sLog;
+}
 
 %group CallKeepHook
 
@@ -26,8 +36,10 @@
 
 %ctor {
     @autoreleasepool {
-        if (objc_getClass("CallHistoryDBPrivacyPruner") != Nil) {
+        BOOL hasPruner = (objc_getClass("CallHistoryDBPrivacyPruner") != Nil);
+        if (hasPruner) {
             %init(CallKeepHook);
         }
+        os_log(NXCallKeepLog(), "[CallSearch][CallKeep] ctor: CallHistoryDBPrivacyPruner hooked=%d", hasPruner);
     }
 }

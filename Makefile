@@ -16,6 +16,7 @@ nxcallsearch_FILES = \
 	src/Hooks/T9Hook.x \
 	src/Core/NXCallRecord.m \
 	src/Core/NXCallUtils.m \
+	src/Core/NXCallDiag.m \
 	src/Core/NXCallHistoryEngine.m \
 	src/Core/NXCallHistoryEngine+Storage.m \
 	src/Core/NXCallHistoryEngine+Deletion.m \

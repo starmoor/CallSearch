@@ -1,4 +1,5 @@
 #import "NXCallHistoryEngine_Private.h"
+#import "NXCallDiag.h"
 #import <Contacts/Contacts.h>
 #import <dlfcn.h>
 #import <sys/stat.h>
@@ -398,6 +399,7 @@ NSNotificationName const NXCallHistoryDidChangeNotification = @"NXCallHistoryDid
         self.lastErrorMessage = nil;
         [self updateAvailableSIMsFromRecords:_records];
         self.isLoading = NO;
+        NXCallLog(@"history loaded (archive): total=%lu system=%lu sims=%lu", (unsigned long)self.totalCount, (unsigned long)self.systemCount, (unsigned long)self.availableSIMs.count);
         return;
     }
 
@@ -421,6 +423,7 @@ NSNotificationName const NXCallHistoryDidChangeNotification = @"NXCallHistoryDid
     }
     [self updateAvailableSIMsFromRecords:_records];
     self.isLoading = NO;
+    NXCallLog(@"history loaded (%@): total=%lu system=%lu sims=%lu err=%@", self.dataSourceDescription, (unsigned long)self.totalCount, (unsigned long)self.systemCount, (unsigned long)self.availableSIMs.count, self.lastErrorMessage ?: @"none");
 }
 
 + (BOOL)record:(NXCallRecord *)rec matchesScope:(NXCallSearchScope)scope {

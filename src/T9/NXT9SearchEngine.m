@@ -2,6 +2,7 @@
 #import "NXCallUtils.h"
 #import "NXCallHistoryEngine.h"
 #import "NXCallRecord.h"
+#import "NXCallDiag.h"
 #import <Contacts/Contacts.h>
 #import <stdatomic.h>
 
@@ -30,6 +31,8 @@
     NSString *_pendingQuery;
     void (^_pendingCompletion)(NSArray<NXT9SearchResult *> *results);
     atomic_uint_fast64_t _generation;
+    atomic_uint_fast64_t _diagCandidateCount;
+    atomic_bool _diagLoaded;
 }
 @end
 
@@ -49,6 +52,8 @@
     if (self) {
         _t9Queue = dispatch_queue_create("com.nx.callsearch.t9", DISPATCH_QUEUE_SERIAL);
         atomic_init(&_generation, 0);
+        atomic_init(&_diagCandidateCount, 0);
+        atomic_init(&_diagLoaded, false);
         [[NSNotificationCenter defaultCenter] addObserver:self
                                                  selector:@selector(nx_handleCallHistoryChanged)
                                                      name:NXCallHistoryDidChangeNotification
@@ -219,7 +224,10 @@
             self->_candidates = built;
             self->_lastBuildTimestamp = [NSDate timeIntervalSinceReferenceDate];
             self->_lastBuiltCallCount = records.count;
+            atomic_store_explicit(&self->_diagCandidateCount, (uint64_t)built.count, memory_order_relaxed);
+            atomic_store_explicit(&self->_diagLoaded, true, memory_order_relaxed);
             self->_isBuilding = NO;
+            NXCallLog(@"T9 index built: candidates=%lu fromRecords=%lu", (unsigned long)built.count, (unsigned long)records.count);
 
             NSString *pendingQ = self->_pendingQuery;
             void (^pendingBlock)(NSArray<NXT9SearchResult *> *) = self->_pendingCompletion;
@@ -515,6 +523,13 @@
             }
         });
     }
+}
+
+- (NSDictionary<NSString *, id> *)diagnosticSnapshot {
+    return @{
+        @"loaded": @(atomic_load_explicit(&_diagLoaded, memory_order_relaxed)),
+        @"candidateCount": @((NSUInteger)atomic_load_explicit(&_diagCandidateCount, memory_order_relaxed)),
+    };
 }
 
 @end

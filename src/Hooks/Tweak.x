@@ -4,6 +4,7 @@
 #import <UIKit/UIKit.h>
 #import <objc/runtime.h>
 #import "NXCallHistoryEngine.h"
+#import "NXCallDiag.h"
 #import "NXRecentsHookCoordinator.h"
 #import "NXRecentsMultiSelectController.h"
 
@@ -114,14 +115,21 @@
 
 %ctor {
     @autoreleasepool {
+        NXCallDiagInstallIfNeeded();
         Class recentsCls = objc_getClass("MPRecentsTableViewController");
-        if (recentsCls != Nil) {
+        BOOL hasRecents = (recentsCls != Nil);
+        if (hasRecents) {
             [NXRecentsHookCoordinator installRecentsMultiSelectDelegatesOnClass:recentsCls];
             %init(MPRecentsHook);
         }
-        if (objc_getClass("MPRecentsContactHeaderViewController") != Nil) {
+        BOOL hasHeader = (objc_getClass("MPRecentsContactHeaderViewController") != Nil);
+        if (hasHeader) {
             %init(MPRecentsHeaderHook);
         }
         %init(NavFallbackHook);
+        NXCallDiagRecordHookGroup(@"MPRecentsHook", hasRecents);
+        NXCallDiagRecordHookGroup(@"MPRecentsHeaderHook", hasHeader);
+        NXCallDiagRecordHookGroup(@"NavFallbackHook", YES);
+        NXCallLog(@"ctor: recents=%d header=%d navFallback=1", hasRecents, hasHeader);
     }
 }
