@@ -4,6 +4,15 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
+/// Returns YES if the user's preferred language is Chinese (zh-*).
+FOUNDATION_EXPORT BOOL NXIsChineseLocale(void);
+
+/// Lightweight zero-bundle bilingual localization helper (Chinese / English).
+FOUNDATION_EXPORT NSString *NXLoc(NSString *zh, NSString *en);
+
+/// Localized placeholder title for calls without an address or contact name.
+FOUNDATION_EXPORT NSString *NXUnknownNumberTitle(void);
+
 /// Safe KVC reader that swallows NSUndefinedKeyException.
 FOUNDATION_EXPORT id _Nullable NXSafeKVC(id _Nullable obj, NSString *key);
 

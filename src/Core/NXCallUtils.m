@@ -3,6 +3,24 @@
 #import "NXCallActionPresenter.h"
 #import <QuartzCore/QuartzCore.h>
 
+BOOL NXIsChineseLocale(void) {
+    static BOOL isZh = NO;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        NSString *lang = [NSLocale preferredLanguages].firstObject.lowercaseString ?: @"";
+        isZh = [lang hasPrefix:@"zh"];
+    });
+    return isZh;
+}
+
+NSString *NXLoc(NSString *zh, NSString *en) {
+    return NXIsChineseLocale() ? zh : en;
+}
+
+NSString *NXUnknownNumberTitle(void) {
+    return NXLoc(@"未知号码", @"Unknown");
+}
+
 id _Nullable NXSafeKVC(id _Nullable obj, NSString *key) {
     if (!obj || key.length == 0) return nil;
     @try {
@@ -161,14 +179,14 @@ void NXPresentDeleteAddressPicker(UIViewController *presenter,
         return;
     }
 
-    UIAlertController *picker = [UIAlertController alertControllerWithTitle:@"选择要清空通话记录的号码"
+    UIAlertController *picker = [UIAlertController alertControllerWithTitle:NXLoc(@"选择要清空通话记录的号码", @"Select Number to Clear")
                                                                     message:nil
                                                              preferredStyle:UIAlertControllerStyleActionSheet];
     __weak UIViewController *weakPresenter = presenter;
     for (NSString *key in seenKeys) {
         NSString *addr = displayAddrByKey[key];
         NSUInteger cnt = countsByKey[key].unsignedIntegerValue;
-        NSString *title = [NSString stringWithFormat:@"%@（%lu 条）",
+        NSString *title = [NSString stringWithFormat:NXLoc(@"%@（%lu 条）", @"%@ (%lu)"),
                            [NXCallRecord formatPhoneNumber:addr],
                            (unsigned long)cnt];
         [picker addAction:[UIAlertAction actionWithTitle:title
@@ -182,7 +200,7 @@ void NXPresentDeleteAddressPicker(UIViewController *presenter,
             }
         }]];
     }
-    [picker addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
+    [picker addAction:[UIAlertAction actionWithTitle:NXLoc(@"取消", @"Cancel") style:UIAlertActionStyleCancel handler:nil]];
 
     if (picker.popoverPresentationController && sourceView) {
         picker.popoverPresentationController.sourceView = sourceView;

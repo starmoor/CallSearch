@@ -163,7 +163,7 @@
         rc = sqlite3_open_v2(uri.UTF8String, &db, SQLITE_OPEN_READONLY | SQLITE_OPEN_URI, NULL);
         if (rc != SQLITE_OK || !db) {
             if (outError) {
-                *outError = db ? [NSString stringWithUTF8String:sqlite3_errmsg(db)] : @"无法打开 CallHistory.storedata";
+                *outError = db ? [NSString stringWithUTF8String:sqlite3_errmsg(db)] : NXLoc(@"无法打开 CallHistory.storedata", @"Failed to open CallHistory.storedata");
             }
             if (db) sqlite3_close(db);
             return nil;
@@ -182,7 +182,7 @@
 
     if (availableCols.count == 0 || ![availableCols containsObject:@"ZDATE"]) {
         if (outError) {
-            *outError = @"ZCALLRECORD 表不可读或缺少 ZDATE";
+            *outError = NXLoc(@"ZCALLRECORD 表不可读或缺少 ZDATE", @"ZCALLRECORD table unreadable or missing ZDATE");
         }
         sqlite3_close(db);
         return nil;
@@ -260,7 +260,7 @@
         } else if (dbName.length > 0) {
             rec.displayName = dbName;
         } else {
-            rec.displayName = addr.length > 0 ? addr : @"未知号码";
+            rec.displayName = addr.length > 0 ? addr : NXUnknownNumberTitle();
         }
 
         int originated = (idxOrig >= 0) ? sqlite3_column_int(stmt, idxOrig) : 0;
@@ -316,13 +316,13 @@
     dlopen("/System/Library/PrivateFrameworks/CallHistory.framework/CallHistory", RTLD_LAZY);
     Class chManagerCls = NSClassFromString(@"CHManager");
     if (!chManagerCls) {
-        if (outError) *outError = @"CHManager 不可用";
+        if (outError) *outError = NXLoc(@"CHManager 不可用", @"CHManager unavailable");
         return nil;
     }
 
     id manager = [[chManagerCls alloc] init];
     if (!manager) {
-        if (outError) *outError = @"CHManager 初始化失败";
+        if (outError) *outError = NXLoc(@"CHManager 初始化失败", @"Failed to initialize CHManager");
         return nil;
     }
 
@@ -336,7 +336,7 @@
     }
 
     if (![calls isKindOfClass:[NSArray class]]) {
-        if (outError) *outError = @"CHManager 未返回有效记录";
+        if (outError) *outError = NXLoc(@"CHManager 未返回有效记录", @"CHManager returned no valid records");
         return nil;
     }
 
@@ -363,7 +363,7 @@
         } else if (dbName.length > 0) {
             rec.displayName = dbName;
         } else {
-            rec.displayName = addr.length > 0 ? addr : @"未知号码";
+            rec.displayName = addr.length > 0 ? addr : NXUnknownNumberTitle();
         }
 
         id dateVal = [NXCallHistoryEngine safeValueForObject:call key:@"date"];
@@ -569,7 +569,7 @@
             } else if (dbName.length > 0) {
                 rec.displayName = dbName;
             } else {
-                rec.displayName = rec.address.length > 0 ? rec.address : @"未知号码";
+                rec.displayName = rec.address.length > 0 ? rec.address : NXUnknownNumberTitle();
             }
 
             int dir = sqlite3_column_int(qStmt, 6);

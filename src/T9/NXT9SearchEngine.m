@@ -1,4 +1,5 @@
 #import "NXT9SearchEngine.h"
+#import "NXCallUtils.h"
 #import "NXCallHistoryEngine.h"
 #import "NXCallRecord.h"
 #import <Contacts/Contacts.h>
@@ -334,7 +335,7 @@
                 NSString *labelStr = labeled.label.length > 0 ? [CNLabeledValue localizedStringForLabel:labeled.label] : nil;
                 if (labelStr.length > 0) [subParts addObject:labelStr];
                 if (stat.location.length > 0) [subParts addObject:stat.location];
-                if (stat && stat.count > 0) [subParts addObject:[NSString stringWithFormat:@"通话%lu次", (unsigned long)stat.count]];
+                if (stat && stat.count > 0) [subParts addObject:[NSString stringWithFormat:NXLoc(@"通话%lu次", @"%lu calls"), (unsigned long)stat.count]];
                 cand.subtitle = subParts.count > 0 ? [subParts componentsJoinedByString:@" · "] : (contact.organizationName.length > 0 ? contact.organizationName : nil);
 
                 [candidates addObject:cand];
@@ -365,7 +366,7 @@
 
         NSMutableArray<NSString *> *subParts = [NSMutableArray array];
         if (stat.location.length > 0) [subParts addObject:stat.location];
-        [subParts addObject:[NSString stringWithFormat:@"通话%lu次", (unsigned long)stat.count]];
+        [subParts addObject:[NSString stringWithFormat:NXLoc(@"通话%lu次", @"%lu calls"), (unsigned long)stat.count]];
         cand.subtitle = [subParts componentsJoinedByString:@" · "];
 
         [candidates addObject:cand];

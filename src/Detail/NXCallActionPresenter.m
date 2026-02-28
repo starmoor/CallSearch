@@ -1,5 +1,6 @@
 #import "NXCallActionPresenter.h"
 #import "NXCallHistoryEngine.h"
+#import "NXCallUtils.h"
 
 @implementation NXCallActionPresenter
 
@@ -18,7 +19,7 @@
 }
 
 + (NSString *)formatExactTimestamp:(nullable NSDate *)date {
-    if (!date) return @"未知时间";
+    if (!date) return NXLoc(@"未知时间", @"Unknown Time");
     static NSDateFormatter *exactFmt = nil;
     static dispatch_once_t onceToken;
     dispatch_once(&onceToken, ^{
@@ -38,22 +39,29 @@
         UIViewController *strongPresenter = weakPresenter;
         if (!strongPresenter) return;
 
-        NSString *msg = count > 0
-            ? [NSString stringWithFormat:@"将彻底删除号码 %@ 的全部 %lu 条通话记录（含系统记录与永久归档），此操作无法恢复。",
-               address, (unsigned long)count]
-            : [NSString stringWithFormat:@"将彻底删除号码 %@ 的全部通话记录（含系统记录与永久归档），此操作无法恢复。",
-               address];
+        NSString *msg = nil;
+        if (count > 0) {
+            msg = NXIsChineseLocale()
+                ? [NSString stringWithFormat:@"将彻底删除号码 %@ 的全部 %lu 条通话记录（含系统记录与永久归档），此操作无法恢复。",
+                   address, (unsigned long)count]
+                : [NSString stringWithFormat:@"Permanently delete all %lu call records for %@ (including system history and archive). This cannot be undone.",
+                   (unsigned long)count, address];
+        } else {
+            msg = [NSString stringWithFormat:NXLoc(@"将彻底删除号码 %@ 的全部通话记录（含系统记录与永久归档），此操作无法恢复。",
+                                                   @"Permanently delete all call records for %@ (including system history and archive). This cannot be undone."),
+                   address];
+        }
 
-        UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"删除此号码的全部通话记录"
+        UIAlertController *alert = [UIAlertController alertControllerWithTitle:NXLoc(@"删除此号码的全部通话记录", @"Delete All Calls for Number")
                                                                        message:msg
                                                                 preferredStyle:UIAlertControllerStyleAlert];
-        [alert addAction:[UIAlertAction actionWithTitle:@"取消"
+        [alert addAction:[UIAlertAction actionWithTitle:NXLoc(@"取消", @"Cancel")
                                                   style:UIAlertActionStyleCancel
                                                 handler:nil]];
 
         NSString *delTitle = count > 0
-            ? [NSString stringWithFormat:@"删除全部 %lu 条", (unsigned long)count]
-            : @"删除全部";
+            ? [NSString stringWithFormat:NXLoc(@"删除全部 %lu 条", @"Delete All (%lu)"), (unsigned long)count]
+            : NXLoc(@"删除全部", @"Delete All");
         [alert addAction:[UIAlertAction actionWithTitle:delTitle
                                                   style:UIAlertActionStyleDestructive
                                                 handler:^(__unused UIAlertAction *action) {
@@ -64,10 +72,10 @@
                 }
                 UIViewController *innerPresenter = weakPresenter;
                 if (errorMessage.length > 0 && innerPresenter) {
-                    UIAlertController *errAlert = [UIAlertController alertControllerWithTitle:@"部分记录删除提示"
+                    UIAlertController *errAlert = [UIAlertController alertControllerWithTitle:NXLoc(@"部分记录删除提示", @"Partial Delete Notice")
                                                                                       message:errorMessage
                                                                                preferredStyle:UIAlertControllerStyleAlert];
-                    [errAlert addAction:[UIAlertAction actionWithTitle:@"好"
+                    [errAlert addAction:[UIAlertAction actionWithTitle:NXLoc(@"好", @"OK")
                                                                  style:UIAlertActionStyleDefault
                                                                handler:nil]];
                     [innerPresenter presentViewController:errAlert animated:YES completion:nil];
@@ -89,9 +97,9 @@
     if (!presenter || !record) return;
 
     NSMutableArray<NSString *> *lines = [NSMutableArray array];
-    [lines addObject:[NSString stringWithFormat:@"时间：%@", [self formatExactTimestamp:record.date]]];
+    [lines addObject:[NSString stringWithFormat:NXLoc(@"时间：%@", @"Time: %@"), [self formatExactTimestamp:record.date]]];
     if (record.address.length > 0) {
-        [lines addObject:[NSString stringWithFormat:@"对方：%@", [NXCallRecord formatPhoneNumber:record.address]]];
+        [lines addObject:[NSString stringWithFormat:NXLoc(@"对方：%@", @"Peer: %@"), [NXCallRecord formatPhoneNumber:record.address]]];
     }
     NSString *formattedLocal = record.simPhoneNumber.length > 0
         ? [NXCallRecord formatPhoneNumber:record.simPhoneNumber]
@@ -105,17 +113,21 @@
         localInfo = formattedLocal;
     }
     if (localInfo.length > 0) {
-        [lines addObject:[NSString stringWithFormat:@"本机：%@", localInfo]];
+        [lines addObject:[NSString stringWithFormat:NXLoc(@"本机：%@", @"Line: %@"), localInfo]];
     }
-    NSString *svc = [record serviceDisplayName];
-    if (svc.length > 0 && ![svc isEqualToString:@"语音"] && ![svc isEqualToString:@"电话"]) {
-        [lines addObject:[NSString stringWithFormat:@"类型：%@ · %@", [record directionDisplayName], svc]];
+    if (![record isStandardVoiceService]) {
+        NSString *svc = [record serviceDisplayName];
+        if (svc.length > 0) {
+            [lines addObject:[NSString stringWithFormat:NXLoc(@"类型：%@ · %@", @"Type: %@ · %@"), [record directionDisplayName], svc]];
+        } else {
+            [lines addObject:[NSString stringWithFormat:NXLoc(@"类型：%@", @"Type: %@"), [record directionDisplayName]]];
+        }
     } else {
-        [lines addObject:[NSString stringWithFormat:@"类型：%@", [record directionDisplayName]]];
+        [lines addObject:[NSString stringWithFormat:NXLoc(@"类型：%@", @"Type: %@"), [record directionDisplayName]]];
     }
-    [lines addObject:[NSString stringWithFormat:@"时长：%@", [record formattedDuration]]];
+    [lines addObject:[NSString stringWithFormat:NXLoc(@"时长：%@", @"Duration: %@"), [record formattedDuration]]];
     if (record.location.length > 0) {
-        [lines addObject:[NSString stringWithFormat:@"归属地：%@", record.location]];
+        [lines addObject:[NSString stringWithFormat:NXLoc(@"归属地：%@", @"Location: %@"), record.location]];
     }
 
     UIAlertController *sheet = [UIAlertController alertControllerWithTitle:title
@@ -128,17 +140,17 @@
 
     __weak UIViewController *weakPresenter = presenter;
     if (record.address.length > 0) {
-        [sheet addAction:[UIAlertAction actionWithTitle:@"拨打此号码"
+        [sheet addAction:[UIAlertAction actionWithTitle:NXLoc(@"拨打此号码", @"Call")
                                                   style:UIAlertActionStyleDefault
                                                 handler:^(__unused UIAlertAction *action) {
             [NXCallActionPresenter dialAddress:record.address isVideo:record.isVideo];
         }]];
-        [sheet addAction:[UIAlertAction actionWithTitle:@"发送短信"
+        [sheet addAction:[UIAlertAction actionWithTitle:NXLoc(@"发送短信", @"Message")
                                                   style:UIAlertActionStyleDefault
                                                 handler:^(__unused UIAlertAction *action) {
             [NXCallActionPresenter openSMSForAddress:record.address];
         }]];
-        [sheet addAction:[UIAlertAction actionWithTitle:@"复制号码"
+        [sheet addAction:[UIAlertAction actionWithTitle:NXLoc(@"复制号码", @"Copy Number")
                                                   style:UIAlertActionStyleDefault
                                                 handler:^(__unused UIAlertAction *action) {
             [UIPasteboard generalPasteboard].string = record.address;
@@ -150,7 +162,7 @@
     }
 
     if (record.address.length > 0) {
-        [sheet addAction:[UIAlertAction actionWithTitle:@"删除此号码的全部记录"
+        [sheet addAction:[UIAlertAction actionWithTitle:NXLoc(@"删除此号码的全部记录", @"Delete All for Number")
                                                   style:UIAlertActionStyleDestructive
                                                 handler:^(__unused UIAlertAction *action) {
             UIViewController *strongPresenter = weakPresenter;
@@ -162,7 +174,7 @@
         }]];
     }
 
-    [sheet addAction:[UIAlertAction actionWithTitle:@"取消"
+    [sheet addAction:[UIAlertAction actionWithTitle:NXLoc(@"取消", @"Cancel")
                                               style:UIAlertActionStyleCancel
                                             handler:nil]];
 

@@ -34,7 +34,7 @@ NSNotificationName const NXCallHistoryDidChangeNotification = @"NXCallHistoryDid
         _availableSIMs = @[];
         _activeSIMList = @[];
         _simIdentityMap = @{};
-        _dataSourceDescription = @"未加载";
+        _dataSourceDescription = NXLoc(@"未加载", @"Not loaded");
         _lastDBMtime = -1;
         _lastWALMtime = -1;
         atomic_init(&_searchGeneration, 0);
@@ -359,7 +359,7 @@ NSNotificationName const NXCallHistoryDidChangeNotification = @"NXCallHistoryDid
         _lastWALMtime = walMtime;
         self.archiveEnabled = YES;
         self.totalCount = archived.count;
-        self.dataSourceDescription = @"永久归档";
+        self.dataSourceDescription = NXLoc(@"永久归档", @"Archive");
         self.lastErrorMessage = nil;
         [self updateAvailableSIMsFromRecords:_records];
         self.isLoading = NO;
@@ -521,18 +521,18 @@ NSNotificationName const NXCallHistoryDidChangeNotification = @"NXCallHistoryDid
 
         NSString *statusText = nil;
         if (self.lastErrorMessage.length > 0 && total == 0) {
-            statusText = [NSString stringWithFormat:@"读取失败: %@", self.lastErrorMessage];
+            statusText = [NSString stringWithFormat:NXLoc(@"读取失败: %@", @"Load failed: %@"), self.lastErrorMessage];
         } else if (self.archiveEnabled && total > self.systemCount) {
-            statusText = [NSString stringWithFormat:@"找到 %lu 条结果 · 共 %lu 条（永久归档，系统 %lu 条）",
+            statusText = [NSString stringWithFormat:NXLoc(@"找到 %lu 条结果 · 共 %lu 条（永久归档，系统 %lu 条）", @"%lu matched · %lu total (Archive, %lu system)"),
                           (unsigned long)matched.count,
                           (unsigned long)total,
                           (unsigned long)self.systemCount];
         } else if (self.archiveEnabled) {
-            statusText = [NSString stringWithFormat:@"找到 %lu 条结果 · 共 %lu 条（永久归档）",
+            statusText = [NSString stringWithFormat:NXLoc(@"找到 %lu 条结果 · 共 %lu 条（永久归档）", @"%lu matched · %lu total (Archive)"),
                           (unsigned long)matched.count,
                           (unsigned long)total];
         } else {
-            statusText = [NSString stringWithFormat:@"找到 %lu 条结果 · 共 %lu 条（%@）",
+            statusText = [NSString stringWithFormat:NXLoc(@"找到 %lu 条结果 · 共 %lu 条（%@）", @"%lu matched · %lu total (%@)"),
                           (unsigned long)matched.count,
                           (unsigned long)total,
                           self.dataSourceDescription];

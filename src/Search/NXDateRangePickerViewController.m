@@ -1,4 +1,5 @@
 #import "NXDateRangePickerViewController.h"
+#import "NXCallUtils.h"
 #import <QuartzCore/QuartzCore.h>
 
 @implementation NXDateRangePickerViewController {
@@ -8,14 +9,14 @@
 
 - (void)viewDidLoad {
     [super viewDidLoad];
-    self.title = @"日期范围";
+    self.title = NXLoc(@"日期范围", @"Date Range");
     self.view.backgroundColor = [UIColor systemGroupedBackgroundColor];
 
-    self.navigationItem.leftBarButtonItem = [[UIBarButtonItem alloc] initWithTitle:@"取消"
+    self.navigationItem.leftBarButtonItem = [[UIBarButtonItem alloc] initWithTitle:NXLoc(@"取消", @"Cancel")
                                                                              style:UIBarButtonItemStylePlain
                                                                             target:self
                                                                             action:@selector(handleCancel)];
-    self.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithTitle:@"确定"
+    self.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithTitle:NXLoc(@"确定", @"Apply")
                                                                               style:UIBarButtonItemStyleDone
                                                                              target:self
                                                                              action:@selector(handleConfirm)];
@@ -30,8 +31,8 @@
     _startPicker = [self makeDatePickerWithDate:self.initialStartDate];
     _endPicker = [self makeDatePickerWithDate:self.initialEndDate];
 
-    UIView *row1 = [self makeRowWithTitle:@"开始日期" picker:_startPicker];
-    UIView *row2 = [self makeRowWithTitle:@"结束日期" picker:_endPicker];
+    UIView *row1 = [self makeRowWithTitle:NXLoc(@"开始日期", @"Start Date") picker:_startPicker];
+    UIView *row2 = [self makeRowWithTitle:NXLoc(@"结束日期", @"End Date") picker:_endPicker];
 
     UIView *sep = [[UIView alloc] init];
     sep.backgroundColor = [UIColor separatorColor];
@@ -69,7 +70,7 @@
     UIDatePicker *picker = [[UIDatePicker alloc] init];
     picker.datePickerMode = UIDatePickerModeDate;
     picker.preferredDatePickerStyle = UIDatePickerStyleCompact;
-    picker.locale = [NSLocale localeWithLocaleIdentifier:@"zh_CN"];
+    picker.locale = [NSLocale currentLocale];
     picker.maximumDate = [NSDate date];
     if (date) picker.date = date;
     picker.translatesAutoresizingMaskIntoConstraints = NO;

@@ -1,4 +1,5 @@
 #import "NXT9OverlayView.h"
+#import "NXCallUtils.h"
 #import <QuartzCore/QuartzCore.h>
 
 static const CGFloat kT9RowHeight = 52.0;
@@ -41,7 +42,7 @@ static const NSUInteger kT9MaxExpandedRows = 4;
         UIImageSymbolConfiguration *cfg = [UIImageSymbolConfiguration configurationWithPointSize:15 weight:UIImageSymbolWeightMedium];
         [_fillButton setImage:[UIImage systemImageNamed:@"arrow.up.left" withConfiguration:cfg] forState:UIControlStateNormal];
         _fillButton.tintColor = [UIColor systemBlueColor];
-        _fillButton.accessibilityLabel = @"填入拨号栏";
+        _fillButton.accessibilityLabel = NXLoc(@"填入拨号栏", @"Fill Number");
         _fillButton.translatesAutoresizingMaskIntoConstraints = NO;
         [_fillButton addTarget:self action:@selector(nx_fillTapped) forControlEvents:UIControlEventTouchUpInside];
         [self.contentView addSubview:_fillButton];
@@ -244,8 +245,8 @@ static NSString * const kT9CellId = @"NXT9CandidateCell";
         self.tableTrailingToEdgeConstraint.active = NO;
         self.tableTrailingToExpandConstraint.active = YES;
         NSString *title = self.isExpanded
-            ? @"收起\n▴"
-            : [NSString stringWithFormat:@"%lu条\n▾", (unsigned long)self.results.count];
+            ? NXLoc(@"收起\n▴", @"Less\n▴")
+            : [NSString stringWithFormat:NXLoc(@"%lu条\n▾", @"%lu\n▾"), (unsigned long)self.results.count];
         [self.expandButton setTitle:title forState:UIControlStateNormal];
     } else {
         self.tableTrailingToExpandConstraint.active = NO;
@@ -318,7 +319,7 @@ static NSString * const kT9CellId = @"NXT9CandidateCell";
                                                                  baseColor:[UIColor labelColor]
                                                                   baseFont:cell.titleLabel.font
                                                                     suffix:nil];
-        cell.subtitleLabel.text = cand.subtitle.length > 0 ? cand.subtitle : @"历史通话号码";
+        cell.subtitleLabel.text = cand.subtitle.length > 0 ? cand.subtitle : NXLoc(@"历史通话号码", @"Call History");
     }
 
     __weak typeof(self) weakSelf = self;

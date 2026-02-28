@@ -1,5 +1,7 @@
 #import <UIKit/UIKit.h>
 
+@class NXCallRecord;
+
 NS_ASSUME_NONNULL_BEGIN
 
 @interface NXCallResultCell : UITableViewCell
@@ -9,6 +11,16 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, strong) UILabel *simBadgeLabel;
 @property (nonatomic, strong) UILabel *subtitleLabel;
 @property (nonatomic, strong) UILabel *dateLabel;
+
++ (NSString *)formatDisplayDate:(nullable NSDate *)date;
++ (NSAttributedString *)highlightedString:(NSString *)text
+                                    query:(NSString *)query
+                                baseColor:(UIColor *)baseColor
+                                 baseFont:(UIFont *)baseFont;
+
+- (void)configureWithRecord:(NXCallRecord *)record
+                      query:(NSString *)query
+               showSIMBadge:(BOOL)showSIMBadge;
 
 @end
 

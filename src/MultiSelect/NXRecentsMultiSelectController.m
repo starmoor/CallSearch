@@ -1,4 +1,5 @@
 #import "NXRecentsMultiSelectController.h"
+#import "NXCallUtils.h"
 #import "NXCallHistoryEngine.h"
 #import <objc/message.h>
 #import <objc/runtime.h>
@@ -134,7 +135,7 @@ static id NXSafeValueForKey(id obj, NSString *key) {
         _toolbar.scrollEdgeAppearance = appearance;
     }
 
-    _leftActionItem = [[UIBarButtonItem alloc] initWithTitle:self.showsSelectAllButton ? @"全选" : @"取消选择"
+    _leftActionItem = [[UIBarButtonItem alloc] initWithTitle:self.showsSelectAllButton ? NXLoc(@"全选", @"Select All") : NXLoc(@"取消选择", @"Deselect")
                                                        style:UIBarButtonItemStylePlain
                                                       target:self
                                                       action:@selector(handleLeftActionTapped)];
@@ -143,7 +144,7 @@ static id NXSafeValueForKey(id obj, NSString *key) {
                                                                           target:nil
                                                                           action:nil];
 
-    _deleteItem = [[UIBarButtonItem alloc] initWithTitle:@"删除"
+    _deleteItem = [[UIBarButtonItem alloc] initWithTitle:NXLoc(@"删除", @"Delete")
                                                    style:UIBarButtonItemStylePlain
                                                   target:self
                                                   action:@selector(handleDeleteTapped)];
@@ -272,15 +273,15 @@ static id NXSafeValueForKey(id obj, NSString *key) {
 
     _deleteItem.enabled = (selectedCount > 0);
     _deleteItem.title = selectedCount > 0
-        ? [NSString stringWithFormat:@"删除 (%lu)", (unsigned long)selectedCount]
-        : @"删除";
+        ? [NSString stringWithFormat:NXLoc(@"删除 (%lu)", @"Delete (%lu)"), (unsigned long)selectedCount]
+        : NXLoc(@"删除", @"Delete");
 
     if (self.showsSelectAllButton) {
         _leftActionItem.enabled = (totalRows > 0);
-        _leftActionItem.title = (totalRows > 0 && selectedCount >= totalRows) ? @"取消全选" : @"全选";
+        _leftActionItem.title = (totalRows > 0 && selectedCount >= totalRows) ? NXLoc(@"取消全选", @"Deselect All") : NXLoc(@"全选", @"Select All");
     } else {
         _leftActionItem.enabled = (selectedCount > 0);
-        _leftActionItem.title = @"取消选择";
+        _leftActionItem.title = NXLoc(@"取消选择", @"Deselect");
     }
 }
 
@@ -325,7 +326,7 @@ static id NXSafeValueForKey(id obj, NSString *key) {
     NSArray<NSIndexPath *> *selected = [tv indexPathsForSelectedRows];
     if (selected.count == 0) return;
 
-    NSString *actionTitle = [NSString stringWithFormat:@"删除 %lu 条通话记录", (unsigned long)selected.count];
+    NSString *actionTitle = [NSString stringWithFormat:NXLoc(@"删除 %lu 条通话记录", @"Delete %lu Calls"), (unsigned long)selected.count];
     UIAlertController *sheet = [UIAlertController alertControllerWithTitle:nil
                                                                    message:nil
                                                             preferredStyle:UIAlertControllerStyleActionSheet];
@@ -335,7 +336,7 @@ static id NXSafeValueForKey(id obj, NSString *key) {
                                             handler:^(__unused UIAlertAction *action) {
         [weakSelf performBatchDeleteForIndexPaths:selected];
     }]];
-    [sheet addAction:[UIAlertAction actionWithTitle:@"取消"
+    [sheet addAction:[UIAlertAction actionWithTitle:NXLoc(@"取消", @"Cancel")
                                               style:UIAlertActionStyleCancel
                                             handler:nil]];
 

@@ -114,7 +114,7 @@ static NSString * const kNXInlineRowCellId = @"NXInlineCallRowCell";
 }
 
 + (NSString *)formatCompactDate:(nullable NSDate *)date {
-    if (!date) return @"未知时间";
+    if (!date) return NXLoc(@"未知时间", @"Unknown");
 
     static NSDateFormatter *hmFmt = nil;
     static NSDateFormatter *mdhmFmt = nil;
@@ -133,10 +133,10 @@ static NSString * const kNXInlineRowCellId = @"NXInlineCallRowCell";
 
     NSCalendar *cal = [NSCalendar currentCalendar];
     if ([cal isDateInToday:date]) {
-        return [NSString stringWithFormat:@"今天 %@", [hmFmt stringFromDate:date]];
+        return [NSString stringWithFormat:NXLoc(@"今天 %@", @"Today %@"), [hmFmt stringFromDate:date]];
     }
     if ([cal isDateInYesterday:date]) {
-        return [NSString stringWithFormat:@"昨天 %@", [hmFmt stringFromDate:date]];
+        return [NSString stringWithFormat:NXLoc(@"昨天 %@", @"Yesterday %@"), [hmFmt stringFromDate:date]];
     }
     NSInteger thisYear = [cal component:NSCalendarUnitYear fromDate:[NSDate date]];
     NSInteger dateYear = [cal component:NSCalendarUnitYear fromDate:date];
@@ -161,20 +161,19 @@ static NSString * const kNXInlineRowCellId = @"NXInlineCallRowCell";
     }
 
     if (record.direction == NXCallDirectionMissed) {
-        self.statusLabel.text = record.isVideo ? @"未接视频" : @"未接来电";
+        self.statusLabel.text = record.isVideo ? NXLoc(@"未接视频", @"Missed Video") : NXLoc(@"未接来电", @"Missed");
         self.statusLabel.textColor = [UIColor systemRedColor];
     } else if (record.direction == NXCallDirectionOutgoing) {
-        self.statusLabel.text = record.isVideo ? @"呼出视频" : @"呼出";
+        self.statusLabel.text = record.isVideo ? NXLoc(@"呼出视频", @"Outgoing Video") : NXLoc(@"呼出", @"Outgoing");
         self.statusLabel.textColor = [UIColor secondaryLabelColor];
     } else {
-        self.statusLabel.text = record.isVideo ? @"呼入视频" : @"呼入";
+        self.statusLabel.text = record.isVideo ? NXLoc(@"呼入视频", @"Incoming Video") : NXLoc(@"呼入", @"Incoming");
         self.statusLabel.textColor = [UIColor secondaryLabelColor];
     }
 
-    if (record.serviceProvider.length > 0 &&
-        [record.serviceProvider rangeOfString:@"Telephony" options:NSCaseInsensitiveSearch].location == NSNotFound) {
+    if (![record isStandardVoiceService]) {
         NSString *svc = [record serviceDisplayName];
-        if (svc.length > 0 && ![svc isEqualToString:@"电话"] && ![svc isEqualToString:@"语音"]) {
+        if (svc.length > 0) {
             self.statusLabel.text = [NSString stringWithFormat:@"%@ · %@", self.statusLabel.text, svc];
         }
     }
@@ -263,14 +262,14 @@ static NSString * const kNXInlineRowCellId = @"NXInlineCallRowCell";
     headerView.translatesAutoresizingMaskIntoConstraints = NO;
 
     _titleLabel = [[UILabel alloc] init];
-    _titleLabel.text = @"通话记录";
+    _titleLabel.text = NXLoc(@"通话记录", @"Call History");
     _titleLabel.font = [UIFont systemFontOfSize:13.0 weight:UIFontWeightMedium];
     _titleLabel.textColor = [UIColor secondaryLabelColor];
     _titleLabel.translatesAutoresizingMaskIntoConstraints = NO;
     [headerView addSubview:_titleLabel];
 
     _summaryLabel = [[UILabel alloc] init];
-    _summaryLabel.text = @"正在加载…";
+    _summaryLabel.text = NXLoc(@"正在加载…", @"Loading…");
     _summaryLabel.font = [UIFont monospacedDigitSystemFontOfSize:12.5 weight:UIFontWeightRegular];
     _summaryLabel.textColor = [UIColor secondaryLabelColor];
     _summaryLabel.textAlignment = NSTextAlignmentRight;
@@ -284,7 +283,7 @@ static NSString * const kNXInlineRowCellId = @"NXInlineCallRowCell";
     [_deleteButton setImage:[UIImage systemImageNamed:@"trash" withConfiguration:trashCfg] forState:UIControlStateNormal];
     _deleteButton.tintColor = [UIColor tertiaryLabelColor];
     _deleteButton.hidden = YES;
-    _deleteButton.accessibilityLabel = @"按号码删除通话记录";
+    _deleteButton.accessibilityLabel = NXLoc(@"按号码删除通话记录", @"Delete Call History for Number");
     _deleteButton.translatesAutoresizingMaskIntoConstraints = NO;
     [_deleteButton addTarget:self action:@selector(nx_deleteTapped) forControlEvents:UIControlEventTouchUpInside];
     [headerView addSubview:_deleteButton];
@@ -391,7 +390,7 @@ static NSString * const kNXInlineRowCellId = @"NXInlineCallRowCell";
 - (void)showLoading {
     self.records = @[];
     self.isExpanded = NO;
-    self.summaryLabel.text = @"正在加载…";
+    self.summaryLabel.text = NXLoc(@"正在加载…", @"Loading…");
     self.deleteButton.hidden = YES;
     self.summaryTrailingToDelete.active = NO;
     self.summaryTrailingToSuper.active = YES;
@@ -443,17 +442,17 @@ static NSString * const kNXInlineRowCellId = @"NXInlineCallRowCell";
 
 - (void)updateSummaryText {
     if (self.records.count == 0) {
-        self.summaryLabel.text = @"暂无记录";
+        self.summaryLabel.text = NXLoc(@"暂无记录", @"No Calls");
         return;
     }
 
     NSUInteger total = self.stats ? self.stats.totalCount : self.records.count;
     if (self.stats && self.stats.totalDuration > 0) {
-        self.summaryLabel.text = [NSString stringWithFormat:@"共 %lu 次 · %@",
+        self.summaryLabel.text = [NSString stringWithFormat:NXLoc(@"共 %lu 次 · %@", @"%lu calls · %@"),
                                   (unsigned long)total,
                                   [self.stats formattedTotalDuration]];
     } else {
-        self.summaryLabel.text = [NSString stringWithFormat:@"共 %lu 次", (unsigned long)total];
+        self.summaryLabel.text = [NSString stringWithFormat:NXLoc(@"共 %lu 次", @"%lu calls"), (unsigned long)total];
     }
 }
 
@@ -475,10 +474,10 @@ static NSString * const kNXInlineRowCellId = @"NXInlineCallRowCell";
     } else {
         self.footerContainer.hidden = NO;
         if (self.isExpanded) {
-            [self.toggleButton setTitle:@"收起" forState:UIControlStateNormal];
+            [self.toggleButton setTitle:NXLoc(@"收起", @"Show Less") forState:UIControlStateNormal];
         } else {
             NSUInteger hiddenCount = total - kNXCollapsedRowLimit;
-            [self.toggleButton setTitle:[NSString stringWithFormat:@"展开全部（还有 %lu 条）", (unsigned long)hiddenCount]
+            [self.toggleButton setTitle:[NSString stringWithFormat:NXLoc(@"展开全部（还有 %lu 条）", @"Show All (+%lu)"), (unsigned long)hiddenCount]
                                forState:UIControlStateNormal];
         }
     }

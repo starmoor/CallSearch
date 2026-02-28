@@ -3,6 +3,7 @@
 #import "NXDateRangePickerViewController.h"
 #import "NXContactCallHeaderViewController.h"
 #import "NXCallHistoryEngine.h"
+#import "NXCallUtils.h"
 #import "NXCallActionPresenter.h"
 #import "NXRecentsMultiSelectController.h"
 #import <Contacts/Contacts.h>
@@ -93,8 +94,8 @@ static NSString * const kCellIdentifier = @"NXCallResultCell";
 
     _searchField = [[UITextField alloc] init];
     _searchField.placeholder = [NXCallHistoryEngine sharedEngine].hasMultipleSIMs
-        ? @"姓名、号码、号卡"
-        : @"姓名、号码";
+        ? NXLoc(@"姓名、号码、号卡", @"Name, number, SIM")
+        : NXLoc(@"姓名、号码", @"Name, number");
     _searchField.font = [UIFont systemFontOfSize:16 weight:UIFontWeightRegular];
     _searchField.clearButtonMode = UITextFieldViewModeWhileEditing;
     _searchField.returnKeyType = UIReturnKeySearch;
@@ -106,7 +107,7 @@ static NSString * const kCellIdentifier = @"NXCallResultCell";
     [pillBox addSubview:_searchField];
 
     UIButton *cancelButton = [UIButton buttonWithType:UIButtonTypeSystem];
-    [cancelButton setTitle:@"取消" forState:UIControlStateNormal];
+    [cancelButton setTitle:NXLoc(@"取消", @"Cancel") forState:UIControlStateNormal];
     cancelButton.titleLabel.font = [UIFont systemFontOfSize:16 weight:UIFontWeightRegular];
     [cancelButton setTitleColor:[UIColor systemBlueColor] forState:UIControlStateNormal];
     cancelButton.translatesAutoresizingMaskIntoConstraints = NO;
@@ -116,7 +117,13 @@ static NSString * const kCellIdentifier = @"NXCallResultCell";
     [_topContainer addSubview:cancelButton];
 
     // Row 2: Date Filter Segmented Control (symmetric 16pt margins)
-    _dateFilterControl = [[UISegmentedControl alloc] initWithItems:@[@"全部", @"今天", @"近7天", @"近30天", @"自定义"]];
+    _dateFilterControl = [[UISegmentedControl alloc] initWithItems:@[
+        NXLoc(@"全部", @"All"),
+        NXLoc(@"今天", @"Today"),
+        NXLoc(@"近7天", @"7d"),
+        NXLoc(@"近30天", @"30d"),
+        NXLoc(@"自定义", @"Custom"),
+    ]];
     _dateFilterControl.selectedSegmentIndex = 0;
     _dateFilterControl.translatesAutoresizingMaskIntoConstraints = NO;
     [_dateFilterControl addTarget:self action:@selector(nx_dateFilterChanged) forControlEvents:UIControlEventValueChanged];
@@ -138,7 +145,7 @@ static NSString * const kCellIdentifier = @"NXCallResultCell";
     _statusLabel = [[UILabel alloc] init];
     _statusLabel.font = [UIFont systemFontOfSize:12.5 weight:UIFontWeightMedium];
     _statusLabel.textColor = [UIColor secondaryLabelColor];
-    _statusLabel.text = @"正在读取通话记录…";
+    _statusLabel.text = NXLoc(@"正在读取通话记录…", @"Loading call history…");
     _statusLabel.translatesAutoresizingMaskIntoConstraints = NO;
     [statusRow addSubview:_statusLabel];
 
@@ -160,7 +167,7 @@ static NSString * const kCellIdentifier = @"NXCallResultCell";
     [self nx_refreshSIMFilterButton];
 
     _selectButton = [UIButton buttonWithType:UIButtonTypeSystem];
-    [_selectButton setTitle:@"选择" forState:UIControlStateNormal];
+    [_selectButton setTitle:NXLoc(@"选择", @"Select") forState:UIControlStateNormal];
     _selectButton.titleLabel.font = [UIFont systemFontOfSize:13.5 weight:UIFontWeightMedium];
     [_selectButton setTitleColor:[UIColor systemBlueColor] forState:UIControlStateNormal];
     _selectButton.enabled = NO;
@@ -264,7 +271,7 @@ static NSString * const kCellIdentifier = @"NXCallResultCell";
     }
     [super setEditing:editing animated:animated];
     [self.tableView setEditing:editing animated:animated];
-    [self.selectButton setTitle:(editing ? @"完成" : @"选择") forState:UIControlStateNormal];
+    [self.selectButton setTitle:(editing ? NXLoc(@"完成", @"Done") : NXLoc(@"选择", @"Select")) forState:UIControlStateNormal];
     self.selectButton.enabled = (editing || self.results.count > 0);
     [self.multiSelect handleEditingChanged:editing animated:animated];
 }
@@ -287,7 +294,7 @@ static NSString * const kCellIdentifier = @"NXCallResultCell";
     UIColor *bg = self.onlyMissed
         ? [[UIColor systemRedColor] colorWithAlphaComponent:0.15]
         : [UIColor tertiarySystemFillColor];
-    cfg.attributedTitle = [[NSAttributedString alloc] initWithString:@"未接"
+    cfg.attributedTitle = [[NSAttributedString alloc] initWithString:NXLoc(@"未接", @"Missed")
                                                           attributes:@{
         NSFontAttributeName: [UIFont systemFontOfSize:12.5 weight:UIFontWeightMedium],
         NSForegroundColorAttributeName: fg,
@@ -302,12 +309,12 @@ static NSString * const kCellIdentifier = @"NXCallResultCell";
     if (!engine.hasMultipleSIMs || sims.count < 2) {
         self.simFilterButton.hidden = YES;
         self.simFilterButton.menu = nil;
-        self.searchField.placeholder = @"姓名、号码";
+        self.searchField.placeholder = NXLoc(@"姓名、号码", @"Name, number");
         return;
     }
 
     self.simFilterButton.hidden = NO;
-    self.searchField.placeholder = @"姓名、号码、号卡";
+    self.searchField.placeholder = NXLoc(@"姓名、号码、号卡", @"Name, number, SIM");
 
     NXSIMIdentity *selectedSIM = nil;
     if (self.selectedSIMUUID.length > 0) {
@@ -321,7 +328,7 @@ static NSString * const kCellIdentifier = @"NXCallResultCell";
 
     __weak typeof(self) weakSelf = self;
     NSMutableArray<UIAction *> *actions = [NSMutableArray arrayWithCapacity:sims.count + 1];
-    UIAction *allAction = [UIAction actionWithTitle:@"全部号卡"
+    UIAction *allAction = [UIAction actionWithTitle:NXLoc(@"全部号卡", @"All Lines")
                                               image:nil
                                          identifier:nil
                                             handler:^(__unused UIAction *action) {
@@ -335,7 +342,7 @@ static NSString * const kCellIdentifier = @"NXCallResultCell";
     [actions addObject:allAction];
 
     for (NXSIMIdentity *sim in sims) {
-        NSString *title = sim.isActive ? sim.label : [NSString stringWithFormat:@"%@（已移除）", sim.label];
+        NSString *title = sim.isActive ? sim.label : [NSString stringWithFormat:NXLoc(@"%@（已移除）", @"%@ (Removed)"), sim.label];
         UIAction *simAction = [UIAction actionWithTitle:title
                                                   image:nil
                                              identifier:nil
@@ -359,7 +366,7 @@ static NSString * const kCellIdentifier = @"NXCallResultCell";
     UIColor *bg = selectedSIM
         ? [[UIColor systemBlueColor] colorWithAlphaComponent:0.14]
         : [UIColor tertiarySystemFillColor];
-    NSString *btnTitle = selectedSIM ? selectedSIM.label : @"号卡";
+    NSString *btnTitle = selectedSIM ? selectedSIM.label : NXLoc(@"号卡", @"SIM");
     cfg.attributedTitle = [[NSAttributedString alloc] initWithString:btnTitle
                                                           attributes:@{
         NSFontAttributeName: [UIFont systemFontOfSize:12.5 weight:UIFontWeightMedium],
@@ -394,10 +401,10 @@ static NSString * const kCellIdentifier = @"NXCallResultCell";
         [strongSelf setEditing:NO animated:YES];
         [strongSelf triggerSearch];
         if (errorMessage.length > 0) {
-            UIAlertController *errAlert = [UIAlertController alertControllerWithTitle:@"部分删除失败"
+            UIAlertController *errAlert = [UIAlertController alertControllerWithTitle:NXLoc(@"部分删除失败", @"Partial Delete Failed")
                                                                               message:errorMessage
                                                                        preferredStyle:UIAlertControllerStyleAlert];
-            [errAlert addAction:[UIAlertAction actionWithTitle:@"好" style:UIAlertActionStyleDefault handler:nil]];
+            [errAlert addAction:[UIAlertAction actionWithTitle:NXLoc(@"好", @"OK") style:UIAlertActionStyleDefault handler:nil]];
             [strongSelf presentViewController:errAlert animated:YES completion:nil];
         }
     }];
@@ -557,7 +564,7 @@ static NSString * const kCellIdentifier = @"NXCallResultCell";
 
     if ([NXCallHistoryEngine sharedEngine].totalCount == 0) {
         [self.spinner startAnimating];
-        self.statusLabel.text = @"正在读取全部通话记录…";
+        self.statusLabel.text = NXLoc(@"正在读取全部通话记录…", @"Loading call history…");
     }
 
     __weak typeof(self) weakSelf = self;
@@ -573,7 +580,7 @@ static NSString * const kCellIdentifier = @"NXCallResultCell";
         [strongSelf.spinner stopAnimating];
         [strongSelf nx_refreshSIMFilterButton];
         strongSelf.results = results;
-        NSString *summary = [NSString stringWithFormat:@"%lu / %lu 条",
+        NSString *summary = [NSString stringWithFormat:NXLoc(@"%lu / %lu 条", @"%lu / %lu"),
                              (unsigned long)results.count,
                              (unsigned long)totalCount];
         strongSelf.statusLabel.text = rangeLabel.length > 0
@@ -587,103 +594,6 @@ static NSString * const kCellIdentifier = @"NXCallResultCell";
     }];
 }
 
-#pragma mark - Formatting Helpers
-
-+ (NSString *)formatDisplayDate:(nullable NSDate *)date {
-    if (!date) return @"";
-
-    NSCalendar *cal = [NSCalendar currentCalendar];
-    static NSDateFormatter *timeFmt = nil;
-    static NSDateFormatter *thisYearFmt = nil;
-    static NSDateFormatter *fullYearFmt = nil;
-    static dispatch_once_t onceToken;
-    dispatch_once(&onceToken, ^{
-        timeFmt = [[NSDateFormatter alloc] init];
-        timeFmt.dateFormat = @"HH:mm";
-
-        thisYearFmt = [[NSDateFormatter alloc] init];
-        thisYearFmt.dateFormat = @"MM/dd HH:mm";
-
-        fullYearFmt = [[NSDateFormatter alloc] init];
-        fullYearFmt.dateFormat = @"yyyy/MM/dd HH:mm";
-    });
-
-    if ([cal isDateInToday:date]) {
-        return [NSString stringWithFormat:@"今天 %@", [timeFmt stringFromDate:date]];
-    }
-    if ([cal isDateInYesterday:date]) {
-        return [NSString stringWithFormat:@"昨天 %@", [timeFmt stringFromDate:date]];
-    }
-
-    NSInteger nowYear = [cal component:NSCalendarUnitYear fromDate:[NSDate date]];
-    NSInteger dateYear = [cal component:NSCalendarUnitYear fromDate:date];
-    if (nowYear == dateYear) {
-        return [thisYearFmt stringFromDate:date];
-    }
-    return [fullYearFmt stringFromDate:date];
-}
-
-+ (NSAttributedString *)highlightedString:(NSString *)text
-                                    query:(NSString *)query
-                                baseColor:(UIColor *)baseColor
-                                 baseFont:(UIFont *)baseFont {
-    NSMutableAttributedString *attr = [[NSMutableAttributedString alloc] initWithString:text ?: @""
-                                                                             attributes:@{
-        NSForegroundColorAttributeName: baseColor,
-        NSFontAttributeName: baseFont
-    }];
-    NSString *trimmed = [query stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
-    if (trimmed.length == 0 || text.length == 0) {
-        return attr;
-    }
-
-    NSArray<NSString *> *tokens = [trimmed componentsSeparatedByCharactersInSet:[NSCharacterSet whitespaceCharacterSet]];
-    UIColor *highlightBg = [[UIColor systemYellowColor] colorWithAlphaComponent:0.35];
-    for (NSString *token in tokens) {
-        if (token.length == 0) continue;
-        BOOL matchedDirect = NO;
-        NSRange searchRange = NSMakeRange(0, text.length);
-        while (searchRange.location < text.length) {
-            NSRange found = [text rangeOfString:token options:NSCaseInsensitiveSearch range:searchRange];
-            if (found.location == NSNotFound) {
-                break;
-            }
-            matchedDirect = YES;
-            [attr addAttribute:NSBackgroundColorAttributeName value:highlightBg range:found];
-            NSUInteger nextLoc = NSMaxRange(found);
-            if (nextLoc >= text.length) break;
-            searchRange = NSMakeRange(nextLoc, text.length - nextLoc);
-        }
-
-        // Support matching formatted phone numbers across spaces/dashes
-        if (!matchedDirect) {
-            NSString *digitToken = [NXCallRecord normalizeDigits:token];
-            if (digitToken.length >= 2) {
-                NSMutableString *textDigits = [NSMutableString stringWithCapacity:text.length];
-                NSMutableArray<NSNumber *> *origIndices = [NSMutableArray arrayWithCapacity:text.length];
-                for (NSUInteger i = 0; i < text.length; i++) {
-                    unichar ch = [text characterAtIndex:i];
-                    if (ch >= '0' && ch <= '9') {
-                        [textDigits appendFormat:@"%C", ch];
-                        [origIndices addObject:@(i)];
-                    }
-                }
-                NSRange dFound = [textDigits rangeOfString:digitToken];
-                if (dFound.location != NSNotFound && NSMaxRange(dFound) <= origIndices.count) {
-                    NSUInteger startIdx = origIndices[dFound.location].unsignedIntegerValue;
-                    NSUInteger endIdx = origIndices[NSMaxRange(dFound) - 1].unsignedIntegerValue;
-                    if (endIdx >= startIdx && endIdx < text.length) {
-                        [attr addAttribute:NSBackgroundColorAttributeName
-                                     value:highlightBg
-                                     range:NSMakeRange(startIdx, endIdx - startIdx + 1)];
-                    }
-                }
-            }
-        }
-    }
-    return attr;
-}
-
 #pragma mark - UITableViewDataSource
 
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
@@ -693,61 +603,9 @@ static NSString * const kCellIdentifier = @"NXCallResultCell";
 - (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)indexPath {
     NXCallResultCell *cell = [tableView dequeueReusableCellWithIdentifier:kCellIdentifier forIndexPath:indexPath];
     NXCallRecord *rec = self.results[(NSUInteger)indexPath.row];
-
-    NSString *symbolName = @"phone.arrow.down.left";
-    UIColor *iconColor = [UIColor secondaryLabelColor];
-    UIColor *titleColor = [UIColor labelColor];
-
-    if (rec.direction == NXCallDirectionOutgoing) {
-        symbolName = rec.isVideo ? @"video.fill" : @"phone.arrow.up.right";
-    } else if (rec.direction == NXCallDirectionMissed) {
-        symbolName = rec.isVideo ? @"video.slash.fill" : @"phone.down.fill";
-        iconColor = [UIColor systemRedColor];
-        titleColor = [UIColor systemRedColor];
-    } else {
-        symbolName = rec.isVideo ? @"video" : @"phone.arrow.down.left";
-    }
-
-    UIImageSymbolConfiguration *cfg = [UIImageSymbolConfiguration configurationWithPointSize:15 weight:UIImageSymbolWeightMedium];
-    cell.iconView.image = [UIImage systemImageNamed:symbolName withConfiguration:cfg];
-    cell.iconView.tintColor = iconColor;
-
-    NSString *displayTitle = (rec.address.length > 0 && [rec.displayName isEqualToString:rec.address])
-        ? [NXCallRecord formatPhoneNumber:rec.address]
-        : rec.displayName;
-    cell.titleLabel.attributedText = [NXCallSearchResultsViewController highlightedString:displayTitle
-                                                                                    query:self.currentQuery
-                                                                                baseColor:titleColor
-                                                                                 baseFont:cell.titleLabel.font];
-
-    BOOL showSIMBadge = ([NXCallHistoryEngine sharedEngine].hasMultipleSIMs && rec.simShortLabel.length > 0);
-    if (showSIMBadge) {
-        cell.simBadgeLabel.text = [NSString stringWithFormat:@" %@ ", rec.simShortLabel];
-        cell.simBadgeLabel.hidden = NO;
-    } else {
-        cell.simBadgeLabel.text = nil;
-        cell.simBadgeLabel.hidden = YES;
-    }
-
-    NSMutableArray<NSString *> *subParts = [NSMutableArray array];
-    if (rec.address.length > 0 && ![rec.address isEqualToString:rec.displayName]) {
-        [subParts addObject:[NXCallRecord formatPhoneNumber:rec.address]];
-    }
-    if (rec.location.length > 0) {
-        [subParts addObject:rec.location];
-    }
-    NSString *svc = [rec serviceDisplayName];
-    if (svc.length > 0 && ![svc isEqualToString:@"语音"] && ![svc isEqualToString:@"电话"]) {
-        [subParts addObject:svc];
-    }
-    [subParts addObject:[rec formattedDuration]];
-    NSString *subText = [subParts componentsJoinedByString:@" · "];
-    cell.subtitleLabel.attributedText = [NXCallSearchResultsViewController highlightedString:subText
-                                                                                       query:self.currentQuery
-                                                                                   baseColor:[UIColor secondaryLabelColor]
-                                                                                    baseFont:cell.subtitleLabel.font];
-
-    cell.dateLabel.text = [NXCallSearchResultsViewController formatDisplayDate:rec.date];
+    [cell configureWithRecord:rec
+                        query:self.currentQuery
+                 showSIMBadge:[NXCallHistoryEngine sharedEngine].hasMultipleSIMs];
     return cell;
 }
 
@@ -790,7 +648,7 @@ static NSString * const kCellIdentifier = @"NXCallResultCell";
         }
         if (rec.displayName.length > 0 &&
             ![rec.displayName isEqualToString:rec.address] &&
-            ![rec.displayName isEqualToString:@"未知号码"]) {
+            ![rec.displayName isEqualToString:NXUnknownNumberTitle()]) {
             unknown.organizationName = rec.displayName;
         }
         cvc = [CNContactViewController viewControllerForUnknownContact:unknown];
@@ -877,7 +735,7 @@ trailingSwipeActionsConfigurationForRowAtIndexPath:(NSIndexPath *)indexPath {
 
     if (rec.address.length > 0) {
         UIContextualAction *deleteAction = [UIContextualAction contextualActionWithStyle:UIContextualActionStyleDestructive
-                                                                                   title:@"删该号全部"
+                                                                                   title:NXLoc(@"删该号全部", @"Delete All")
                                                                                  handler:^(__unused UIContextualAction *action, __unused UIView *sourceView, void (^completionHandler)(BOOL)) {
             [weakSelf confirmDeleteAllRecordsForRecord:rec];
             completionHandler(YES);
@@ -887,7 +745,7 @@ trailingSwipeActionsConfigurationForRowAtIndexPath:(NSIndexPath *)indexPath {
     }
 
     UIContextualAction *detailAction = [UIContextualAction contextualActionWithStyle:UIContextualActionStyleNormal
-                                                                               title:@"详情"
+                                                                               title:NXLoc(@"详情", @"Details")
                                                                              handler:^(__unused UIContextualAction *action, __unused UIView *sourceView, void (^completionHandler)(BOOL)) {
         [weakSelf openNativeDetailForRecord:rec];
         completionHandler(YES);

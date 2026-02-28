@@ -1,4 +1,5 @@
 #import "NXCallRecord.h"
+#import "NXCallUtils.h"
 #import <dlfcn.h>
 
 @implementation NXCallRecord
@@ -240,20 +241,29 @@
     return formatter;
 }
 
+- (BOOL)isStandardVoiceService {
+    if (self.isVideo) return NO;
+    NSString *sp = self.serviceProvider;
+    if (sp.length == 0) return YES;
+    NSString *lower = sp.lowercaseString;
+    return [lower isEqualToString:@"com.apple.telephony"] ||
+           [lower isEqualToString:@"com.apple.mobilephone"];
+}
+
 - (NSString *)serviceDisplayName {
     NSString *sp = self.serviceProvider;
     if (sp.length == 0) {
-        return self.isVideo ? @"视频" : @"语音";
+        return self.isVideo ? NXLoc(@"视频", @"Video") : NXLoc(@"语音", @"Voice");
     }
     NSString *lower = sp.lowercaseString;
     if ([lower containsString:@"facetime"]) {
-        return self.isVideo ? @"FaceTime 视频" : @"FaceTime 音频";
+        return self.isVideo ? NXLoc(@"FaceTime 视频", @"FaceTime Video") : NXLoc(@"FaceTime 音频", @"FaceTime Audio");
     }
     if ([lower isEqualToString:@"com.apple.telephony"] || [lower isEqualToString:@"com.apple.mobilephone"]) {
-        return @"语音";
+        return NXLoc(@"语音", @"Voice");
     }
     if ([lower containsString:@"tencent.xin"]) {
-        return @"微信";
+        return NXLoc(@"微信", @"WeChat");
     }
     if ([lower containsString:@"whatsapp"]) {
         return @"WhatsApp";
@@ -268,17 +278,17 @@
 - (NSString *)directionDisplayName {
     switch (self.direction) {
         case NXCallDirectionOutgoing:
-            return @"呼出";
+            return NXLoc(@"呼出", @"Outgoing");
         case NXCallDirectionMissed:
-            return @"未接来电";
+            return NXLoc(@"未接来电", @"Missed");
         case NXCallDirectionIncoming:
-            return @"呼入";
+            return NXLoc(@"呼入", @"Incoming");
     }
 }
 
 - (NSString *)formattedDuration {
     if (self.direction == NXCallDirectionMissed || self.duration <= 0) {
-        return self.direction == NXCallDirectionMissed ? @"未接" : @"0秒";
+        return self.direction == NXCallDirectionMissed ? NXLoc(@"未接", @"Missed") : NXLoc(@"0秒", @"0s");
     }
     NSInteger totalSeconds = (NSInteger)llround(self.duration);
     if (totalSeconds <= 0) {
@@ -288,12 +298,12 @@
     NSInteger minutes = (totalSeconds % 3600) / 60;
     NSInteger seconds = totalSeconds % 60;
     if (hours > 0) {
-        return [NSString stringWithFormat:@"%ld小时%ld分%ld秒", (long)hours, (long)minutes, (long)seconds];
+        return [NSString stringWithFormat:NXLoc(@"%ld小时%ld分%ld秒", @"%ldh %ldm %lds"), (long)hours, (long)minutes, (long)seconds];
     }
     if (minutes > 0) {
-        return [NSString stringWithFormat:@"%ld分%ld秒", (long)minutes, (long)seconds];
+        return [NSString stringWithFormat:NXLoc(@"%ld分%ld秒", @"%ldm %lds"), (long)minutes, (long)seconds];
     }
-    return [NSString stringWithFormat:@"%ld秒", (long)seconds];
+    return [NSString stringWithFormat:NXLoc(@"%ld秒", @"%lds"), (long)seconds];
 }
 
 + (nullable NSURL *)dialURLForAddress:(nullable NSString *)address isVideo:(BOOL)isVideo {
@@ -327,7 +337,7 @@
         self.normalizedDigits = [NXCallRecord normalizeDigits:self.address];
     }
     if (self.displayName.length == 0) {
-        self.displayName = self.address.length > 0 ? self.address : @"未知号码";
+        self.displayName = self.address.length > 0 ? self.address : NXUnknownNumberTitle();
     }
 
     NSMutableArray<NSString *> *parts = [NSMutableArray arrayWithCapacity:9];
@@ -384,29 +394,29 @@
 
 - (NSString *)formattedTotalDuration {
     if (self.totalDuration <= 0) {
-        return @"0秒";
+        return NXLoc(@"0秒", @"0s");
     }
     NSInteger totalSeconds = (NSInteger)llround(self.totalDuration);
     if (totalSeconds <= 0) {
-        return @"0秒";
+        return NXLoc(@"0秒", @"0s");
     }
     if (totalSeconds < 60) {
-        return [NSString stringWithFormat:@"%ld秒", (long)totalSeconds];
+        return [NSString stringWithFormat:NXLoc(@"%ld秒", @"%lds"), (long)totalSeconds];
     }
     if (totalSeconds < 3600) {
         NSInteger minutes = totalSeconds / 60;
         NSInteger seconds = totalSeconds % 60;
         if (seconds == 0) {
-            return [NSString stringWithFormat:@"%ld分", (long)minutes];
+            return [NSString stringWithFormat:NXLoc(@"%ld分", @"%ldm"), (long)minutes];
         }
-        return [NSString stringWithFormat:@"%ld分%ld秒", (long)minutes, (long)seconds];
+        return [NSString stringWithFormat:NXLoc(@"%ld分%ld秒", @"%ldm %lds"), (long)minutes, (long)seconds];
     }
     NSInteger hours = totalSeconds / 3600;
     NSInteger minutes = (totalSeconds % 3600) / 60;
     if (minutes == 0) {
-        return [NSString stringWithFormat:@"%ld小时", (long)hours];
+        return [NSString stringWithFormat:NXLoc(@"%ld小时", @"%ldh"), (long)hours];
     }
-    return [NSString stringWithFormat:@"%ld小时%ld分", (long)hours, (long)minutes];
+    return [NSString stringWithFormat:NXLoc(@"%ld小时%ld分", @"%ldh %ldm"), (long)hours, (long)minutes];
 }
 
 @end

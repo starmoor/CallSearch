@@ -231,7 +231,7 @@ static NXCallRecord *NXSeedRecordFromRecentsHeader(MPRecentsContactHeaderViewCon
 
     seed.normalizedDigits = [NXCallRecord normalizeDigits:seed.address];
     if (seed.displayName.length == 0) {
-        seed.displayName = seed.address.length > 0 ? seed.address : @"未知号码";
+        seed.displayName = seed.address.length > 0 ? seed.address : NXUnknownNumberTitle();
     }
     return seed;
 }

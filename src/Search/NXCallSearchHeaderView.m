@@ -1,4 +1,5 @@
 #import "NXCallSearchHeaderView.h"
+#import "NXCallUtils.h"
 #import <QuartzCore/QuartzCore.h>
 
 @interface NXCallSearchHeaderView ()
@@ -31,7 +32,7 @@
         [_pillControl addSubview:iconView];
 
         UILabel *placeholderLabel = [[UILabel alloc] init];
-        placeholderLabel.text = @"搜索通话记录";
+        placeholderLabel.text = NXLoc(@"搜索通话记录", @"Search Call History");
         placeholderLabel.font = [UIFont systemFontOfSize:16 weight:UIFontWeightRegular];
         placeholderLabel.textColor = [UIColor secondaryLabelColor];
         placeholderLabel.userInteractionEnabled = NO;

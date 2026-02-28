@@ -73,13 +73,13 @@ matchesDigitsKey:(nullable NSString *)targetDigitsKey
     dlopen("/System/Library/PrivateFrameworks/CallHistory.framework/CallHistory", RTLD_LAZY);
     Class mgrCls = objc_getClass("CHManager");
     if (!mgrCls) {
-        *outError = @"CHManager 不可用";
+        *outError = NXLoc(@"CHManager 不可用", @"CHManager unavailable");
         return 0;
     }
 
     id mgr = [[mgrCls alloc] init];
     if (!mgr) {
-        *outError = @"CHManager 初始化失败";
+        *outError = NXLoc(@"CHManager 初始化失败", @"Failed to initialize CHManager");
         return 0;
     }
 
@@ -103,7 +103,7 @@ matchesDigitsKey:(nullable NSString *)targetDigitsKey
             calls = ((id (*)(id, SEL))objc_msgSend)(mgr, sel);
         }
     } @catch (NSException *ex) {
-        *outError = ex.reason ?: @"读取系统通话记录失败";
+        *outError = ex.reason ?: NXLoc(@"读取系统通话记录失败", @"Failed to read system call history");
         return 0;
     }
 
@@ -158,11 +158,11 @@ matchesDigitsKey:(nullable NSString *)targetDigitsKey
                 ((void (*)(id, SEL, id))objc_msgSend)(mgr, deleteOneSel, call);
             }
         } else {
-            *outError = @"CHManager 不支持删除接口";
+            *outError = NXLoc(@"CHManager 不支持删除接口", @"CHManager delete API unavailable");
             return 0;
         }
     } @catch (NSException *ex) {
-        *outError = ex.reason ?: @"删除系统通话记录异常";
+        *outError = ex.reason ?: NXLoc(@"删除系统通话记录异常", @"Error deleting system call history");
         return 0;
     }
 
@@ -228,7 +228,7 @@ matchesDigitsKey:(nullable NSString *)targetDigitsKey
         if (targetDigitsKey.length == 0 && targetLowerAddress.length == 0) {
             if (completion) {
                 dispatch_async(dispatch_get_main_queue(), ^{
-                    completion(0, @"无效的电话号码");
+                    completion(0, NXLoc(@"无效的电话号码", @"Invalid phone number"));
                 });
             }
             return;

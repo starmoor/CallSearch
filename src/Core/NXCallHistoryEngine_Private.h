@@ -1,4 +1,5 @@
 #import "NXCallHistoryEngine.h"
+#import "NXCallUtils.h"
 #import <sqlite3.h>
 #import <stdatomic.h>
 

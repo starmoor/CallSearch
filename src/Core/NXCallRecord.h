@@ -49,6 +49,7 @@ typedef NS_ENUM(NSInteger, NXCallSearchScope) {
                           full:(NSString * _Nullable * _Nonnull)outFull
                       initials:(NSString * _Nullable * _Nonnull)outInitials;
 
+- (BOOL)isStandardVoiceService;
 - (NSString *)serviceDisplayName;
 - (NSString *)directionDisplayName;
 - (NSString *)formattedDuration;
