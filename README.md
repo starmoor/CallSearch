@@ -2,25 +2,26 @@
 
 English | [简体中文](README_CN.md)
 
-Full-history call log search, permanent retention, dual-SIM filtering, native contact history cards, batch multi-select delete, and dialpad T9 search for the iOS Phone app (**roothide** & **rootless**).
+Brings call search (introduced in iOS 18) and Phone app enhancements to jailbroken devices below iOS 18 (**roothide** & **rootless**).
 
 ## Compatibility
 
-- **iOS**: 15.0+ (verified on iOS 17.2)
-- **Jailbreak**: roothide (`iphoneos-arm64e`) & rootless (`iphoneos-arm64`)
-- **Localization**: English & Simplified Chinese (auto-follows system language)
+- **iOS**: 15.0+ (tested on iOS 17.2)
+- **Jailbreak**: roothide (`arm64e`) & rootless (`arm64`)
+- **Language**: English & Simplified Chinese
 
 ## Features
 
-- **Full-History Search & Filters** — Adds a search entry above Recents backed by the complete system call database and local archive. Search by contact name, Pinyin (full/initials), phone number (with cross-space highlighting), or SIM label, with date range presets (`All / Today / 7d / 30d / Custom`), a `Missed` toggle, and a `SIM` dropdown filter on dual-SIM devices.
-- **Permanent Retention & Dual-SIM Archive** — Prevents `CallHistorySyncHelper` from pruning old calls and persists history + SIM labels in an independent SQLite archive (`nx_call_archive.sqlite`), keeping `CallHistory.storedata` strictly read-only and preserving line labels even after SIM removal.
-- **Inline History Card on `(i)` Detail** — Embeds a collapsible call log card directly inside the native `CNContactViewController` showing total call count, cumulative duration, dual-SIM badges, and per-call peer numbers for multi-number contacts.
-- **Multi-Select & Drag-Select Deletion** — Supports native-style multi-select, two-finger & left-edge drag-select in Recents and Search, plus one-tap deletion of all calls for a specific number (synced across both system DB via `CHManager` and local archive).
-- **Dialpad T9 Search** — Displays a candidate bar above the dialpad matching Contacts and unknown call-history numbers by Pinyin initials, full Pinyin prefix, or digits, ranked by recency and call frequency, and auto-clears in sync with the dialer LCD after hangup.
+- **Full-History Search** — iOS didn't add call history search until iOS 18; CallSearch adds full-history search by name, Pinyin, or number, with date range presets (`All / Today / 7d / 30d / Custom`) and a `Missed` toggle.
+- **Permanent Retention** — iOS normally prunes call history to roughly the most recent 1,000 entries; CallSearch removes that limit so all history is kept.
+- **Contact History Card** — Stock iOS only shows the few most recent calls on the contact detail page without totals; CallSearch embeds a collapsible card with full history, call count, and total duration.
+- **Batch Multi-Select Delete** — Stock Recents only supports deleting one entry at a time (or clearing all); CallSearch adds multi-select and drag-select in Recents and Search, plus one-tap deletion of all calls for a number.
+- **Dialpad T9 Search** — iOS didn't add dialpad T9 matching until iOS 18; CallSearch shows matching contacts and recent numbers above the dialpad as you type.
+- **Dual-SIM Optimization** — Stock Recents shows minimal line info and loses labels once a SIM is removed; CallSearch adds line filtering and preserves historical line labels even after SIM removal.
 
 ## Installation
 
-### Sileo / Zebra Repo
+### Sileo / Zebra
 
 Add the repository:
 
@@ -28,24 +29,17 @@ Add the repository:
 https://repo.rusti.cc/ios/
 ```
 
-Install `CallSearch (roothide)` or `CallSearch (rootless)` according to your jailbreak environment.
+Install `CallSearch (roothide)` or `CallSearch (rootless)` based on your jailbreak.
 
 ### GitHub Releases
 
-Download the matching `.deb` (`iphoneos-arm64e` for roothide, `iphoneos-arm64` for rootless) from [Releases](https://github.com/starmoor/CallSearch/releases).
+Download the `.deb` for your jailbreak from [Releases](https://github.com/starmoor/CallSearch/releases).
 
-## Build from Source
+## Build
 
-See [ARCHITECTURE.md](ARCHITECTURE.md) for module layout and data boundaries.
+See [ARCHITECTURE.md](ARCHITECTURE.md) for developer documentation.
 
 ```bash
 export THEOS=~/theos-roothide
-
-# roothide (arm64e)
-make clean package FINALPACKAGE=1 THEOS_PACKAGE_SCHEME=roothide
-
-# rootless (arm64)
-make clean package FINALPACKAGE=1 THEOS_PACKAGE_SCHEME=rootless
+make clean package FINALPACKAGE=1 THEOS_PACKAGE_SCHEME=roothide   # or rootless
 ```
-
-Restart `MobilePhone` (and `CallHistorySyncHelper` on first install) after installing the `.deb`.
