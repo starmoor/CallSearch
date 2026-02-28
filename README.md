@@ -4,10 +4,6 @@
 
 iOS 电话 App 增强插件，补全全量通话记录检索、永久保留、T9 拨号联想与双卡体验。
 
-<p align="center">
-  <img src="screenshots/search.jpg" width="280" alt="CallSearch 界面截图" />
-</p>
-
 ### 兼容环境
 
 - **系统**：iOS 15.0+（iOS 17.2 实测通过）
@@ -71,3 +67,7 @@ See [ARCHITECTURE.md](ARCHITECTURE.md) for developer documentation.
 export THEOS=~/theos-roothide
 make clean package FINALPACKAGE=1 THEOS_PACKAGE_SCHEME=roothide   # or rootless
 ```
+
+<p align="center">
+  <img src="screenshots/search.jpg" width="280" alt="CallSearch Screenshot" />
+</p>
