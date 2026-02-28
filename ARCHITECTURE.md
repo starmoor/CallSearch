@@ -26,7 +26,7 @@ callsearch/
 └── src/
     ├── Core/                                 # 模型、通用工具、数据存储与检索引擎
     │   ├── NXCallRecord.{h,m}                # 通话记录/统计模型、号码智能分段格式化(+formatPhoneNumber:)、拼音/搜索索引
-    │   ├── NXCallUtils.{h,m}                 # 共享工具：NXSafeKVC、双卡徽标工厂、卡片嵌入检测与外层表格高度同步、多号码删除选择器
+    │   ├── NXCallUtils.{h,m}                 # 共享工具：中英本地化(NXLoc)、NXSafeKVC、双卡徽标工厂、外层表格高度同步、多号码删除选择器
     │   ├── NXCallHistoryEngine.h             # 引擎对外统一接口（加载/搜索/统计/双卡元数据 + Deletion 分类）
     │   ├── NXCallHistoryEngine_Private.h     # 引擎内部 ivar、常量路径与分类共享声明
     │   ├── NXCallHistoryEngine.m             # 联系人索引、双卡解析(TUCallProviderManager)、重载编排、搜索与单人往来统计
@@ -34,7 +34,7 @@ callsearch/
     │   └── NXCallHistoryEngine+Deletion.m    # 按号码删除、按 uniqueId 删归档、批量删除（CHManager + 归档库双删）
     ├── Search/                               # 全量搜索页 UI
     │   ├── NXCallSearchHeaderView.{h,m}      # Recents 顶部搜索入口胶囊
-    │   ├── NXCallResultCell.{h,m}            # 搜索结果行（方向图标、双卡徽标、号码与时长、跨空格数字高亮）
+    │   ├── NXCallResultCell.{h,m}            # 搜索结果行渲染、日期格式化、方向图标、双卡徽标、跨空格数字高亮
     │   ├── NXDateRangePickerViewController.{h,m} # 自定义日期范围选择 Sheet（compact UIDatePicker）
     │   └── NXCallSearchResultsViewController.{h,m} # 搜索主控：日期筛选、号卡菜单筛选、未接胶囊、多选批量删、原生 (i) 详情跳转
     ├── Detail/                               # 联系人详情与单条操作
@@ -115,10 +115,10 @@ callsearch/
 
 ```bash
 # 一键构建 roothide (arm64e) + 推送安装 + 重启 MobilePhone / CallHistorySyncHelper
-bash /Users/natexu/MyProjects/iOS/callsearch/deploy.sh
+bash /Users/natexu/MyProjects/iOS/tweaks/callsearch/deploy.sh
 
 # 手动构建双架构发布包
-export THEOS=/Users/natexu/MyProjects/iOS/build/tslite/theos
+export THEOS=~/theos-roothide
 make clean package FINALPACKAGE=1 THEOS_PACKAGE_SCHEME=roothide
 make clean package FINALPACKAGE=1 THEOS_PACKAGE_SCHEME=rootless
 ```
