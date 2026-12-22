@@ -64,6 +64,8 @@ export THEOS=~/theos-roothide
 make clean package FINALPACKAGE=1 THEOS_PACKAGE_SCHEME=roothide   # 或 rootless
 ```
 
+推送 `v1.2.3` 格式的 tag 会自动构建 roothide 与 rootless 安装包并创建 GitHub Release；tag 版本会写入发布包版本号。带 `-` 的预发布 tag（如 `v1.2.3-rc.1`）会创建预发布版本。
+
 ---
 
 ## English
@@ -131,6 +133,8 @@ See [ARCHITECTURE.md](ARCHITECTURE.md) for developer documentation.
 export THEOS=~/theos-roothide
 make clean package FINALPACKAGE=1 THEOS_PACKAGE_SCHEME=roothide   # or rootless
 ```
+
+Push a tag such as `v1.2.3` to automatically build roothide and rootless packages and create a GitHub Release. The tag version is applied to the packages; tags with a `-` suffix (for example, `v1.2.3-rc.1`) create prereleases.
 
 ---
 
